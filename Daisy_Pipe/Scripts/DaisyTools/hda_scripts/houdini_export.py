@@ -1,4 +1,4 @@
-import hou, os, re, json, shutil, time
+import hou, os, re, json, shutil, time, subprocess
 from pxr import Sdf, Vt
 from Scripts.DaisyTools.core.core import get_core, houdini_relative_path, USD_FILE_FORMAT, create_master, create_master_clips, USD_CAM_KEYFRAMES, resolve_root_prim
 from Scripts.DaisyTools.core.get_entity_info import get_entity_info
@@ -590,6 +590,54 @@ def _user_env(hda):
         if name:
             pairs.append((name, hda.parm(f"extra_env_value{i}").unexpandedString()))
     return pairs
+
+
+_DEADLINE_CACHE = {}
+DEADLINE_CACHE_SECONDS = 60
+
+
+def _deadline_cmd():
+    root = os.environ.get("DEADLINE_PATH", "")
+    exe = os.path.join(root, "deadlinecommand.exe" if os.name == "nt" else "deadlinecommand")
+    return exe if os.path.isfile(exe) else "deadlinecommand"
+
+
+def _deadline_list(flag, timeout=15):
+    # Cache : Houdini relance le menu script à chaque ouverture du menu
+    cached = _DEADLINE_CACHE.get(flag)
+    if cached and cached[1] and time.time() - cached[0] < DEADLINE_CACHE_SECONDS:
+        return cached[1]
+    try:
+        out = subprocess.run([_deadline_cmd(), flag], capture_output=True, text=True,
+                             timeout=timeout,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        items = [line.strip() for line in out.splitlines() if line.strip()]
+    except Exception as e:
+        print(f"deadline {flag}: {e}")
+        return cached[1] if cached else []
+    _DEADLINE_CACHE[flag] = (time.time(), items)
+    return items
+
+
+def get_deadline_pools():
+    return _deadline_list("-pools")
+
+
+def get_deadline_groups():
+    return _deadline_list("-groups")
+
+
+def _menu(items):
+    # Menu Houdini : [valeur, label, valeur, label, ...]
+    return [x for item in (items or ["none"]) for x in (item, item)]
+
+
+def pool_menu(*args, **kwargs):
+    return _menu(get_deadline_pools())
+
+
+def group_menu(*args, **kwargs):
+    return _menu(get_deadline_groups())
 
 
 def _fill_multiparm(node, count_parm, key_fmt, value_fmt, pairs):
