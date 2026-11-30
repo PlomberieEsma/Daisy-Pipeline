@@ -207,9 +207,7 @@ def delete_layer(kwargs: dict[str, Any]) -> None:
     print(kwargs)
     node = kwargs["node"]
 
-    multiparm_index = int(kwargs["script_multiparm_index"])
-    script_value = kwargs["script_value"]
-    layer_name = node.parm(f"layer_name{multiparm_index}").eval()
+    script_value = int(kwargs["script_value"])
     render_layers = node.parm("render_layers").eval()
 
     rendersettings_in_scene = hou.lopNodeTypeCategory().nodeTypes()["rendermanrendersettings"].instances()
@@ -219,17 +217,85 @@ def delete_layer(kwargs: dict[str, Any]) -> None:
     rendersettings_in_scene = list(rendersettings_in_scene)
     rendersettings_len = len(rendersettings_in_scene)
 
-    for rendersettings_node in rendersettings_in_scene:
-        if rendersettings_node.name() == f"{layer_name}_settings":
+    # check if layers have nodes associated or not
+    valid_count_block = render_layers
+
+    for i in range(render_layers):
+        is_layer_block = bool(node.parm(f"is_layer{i}").eval())
+        if is_layer_block == False:
+            valid_count_block -= 1
+
+    count_difference = valid_count_block - rendersettings_len
+
+    # check if the user want to delete
+    if count_difference > 0 :
+        # "+" button
+        return
+
+    if script_value == 0:
+        # CLEAR button
+        # if there is no shot in the HDA
+        print("clear layers")
+
+        for rendersettings in rendersettings_in_scene:
+            if rendersettings.name().endswith("_settings") == False:
+                continue
+
+            layer_name = rendersettings.name().replace("_settings", "")
+            # destroy other nodes
             configure_prim_node = hou.node(f"/stage/{layer_name}_config")
             restructure_scene_node = hou.node(f"/stage/{layer_name}_reparent")
             null_layer = hou.node(f"/stage/{layer_name}_OUT")
 
-            # delete nodes
             null_layer.destroy()
             restructure_scene_node.destroy()
             configure_prim_node.destroy()
-            rendersettings_node.destroy()
+
+            # destroy rendersettings node
+            rendersettings.destroy()
+
+        return
+
+    if count_difference < 0 and rendersettings_in_scene != []:
+        # "-" button or "del" key
+
+        for rendersettings in rendersettings_in_scene:
+            # check all rendersettings nodes
+            if rendersettings.name().endswith("_settings") == False:
+                continue
+
+            layer_name_node = rendersettings.name().replace("_settings", "")
+            print(f"{layer_name_node} : ")
+            to_delete = True
+            for i in range(render_layers):
+                # check all parm blocks
+                layer_name_block = node.parm(f"layer_name{i}").eval()
+                is_layer_block = bool(node.parm(f"is_layer{i}").eval())
+
+                if is_layer_block == False:
+                    # if the layer doesn't have nodes associated
+                    continue
+
+                if layer_name_block == layer_name_node:
+                    # if the nodes and the HDA have both the layer
+                    to_delete = False
+                    break
+
+            if to_delete == True:
+                # if the layer is in the nodes but not in the HDA, delete nodes
+                print(f"delete {layer_name_node}")
+
+                # destroy other nodes
+                configure_prim_node = hou.node(f"/stage/{layer_name_node}_config")
+                restructure_scene_node = hou.node(f"/stage/{layer_name_node}_reparent")
+                null_layer = hou.node(f"/stage/{layer_name_node}_OUT")
+
+                null_layer.destroy()
+                restructure_scene_node.destroy()
+                configure_prim_node.destroy()
+
+                # destroy rendersettings node
+                rendersettings.destroy()
 
 def update_layer_name(kwargs: dict[str, Any]) -> None:
     #-----------------------------------------------------------------------#
