@@ -160,6 +160,15 @@ def update_path(hda=None, strict=False, **kwargs):
         if strict:
             raise
 
+    # Variables Deadline posées dès la création du node (OnCreated appelle update_path),
+    # puis rafraîchies à chaque update_path (changement d'extra_env, envoi farm...)
+    try:
+        _apply_farm_env(hda)
+    except Exception as e:
+        print(f"[{hda.path()}] farm env: {e}")
+        if strict:
+            raise
+
 
 def _frame_paths(hda, file_parm):
     start, end = _get_frame_range(hda)
@@ -634,7 +643,7 @@ def on_farm_export(kwargs):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         update_thumbnail(hda, get_core(), path)
 
-        _apply_farm_env(hda)
+        # Les variables Deadline sont déjà posées par update_path (strict) ci-dessus
         hou.hipFile.save()
         hda.node(f"{FARM_TOPNET}/{FARM_SCHEDULER}").parm("submitjob").pressButton()
     except Exception as e:
