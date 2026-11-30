@@ -121,3 +121,6 @@ def render_single_layer(kwargs: dict[str, Any]) -> None:
     layer_name = node.parm(f"deadline_layer_name{multiparm_index}").eval()
 
     create_render_folders(kwargs, layer_name)
+
+def render_all_layers(kwargs: dict[str, Any]) -> None:
+    print(kwargs)

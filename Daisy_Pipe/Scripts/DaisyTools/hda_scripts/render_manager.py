@@ -204,7 +204,6 @@ def delete_layer(kwargs: dict[str, Any]) -> None:
     # kwargs = dict taken from the callbgack of the HDA                             #
     #-------------------------------------------------------------------------------#
 
-    print(kwargs)
     node = kwargs["node"]
 
     script_value = int(kwargs["script_value"])
@@ -265,7 +264,6 @@ def delete_layer(kwargs: dict[str, Any]) -> None:
                 continue
 
             layer_name_node = rendersettings.name().replace("_settings", "")
-            print(f"{layer_name_node} : ")
             to_delete = True
             for i in range(render_layers):
                 # check all parm blocks
