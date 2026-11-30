@@ -549,11 +549,19 @@ def nodes_var_geo(tasks: list[str], asset_name: str, node_input: Any, detections
             config_geo_prox.parm("purpose").set("proxy")
             config_geo_prox.parm("setkind").set(1)
 
-            ref_geo_render = lopnet.createNode("reference")
-            ref_geo_render.setName(f"ref_geo_render{variant[-variant_digit_number:]}")
-            ref_geo_render.setInput(0, node_input)
-            ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
-            ref_geo_render.parm("filepath1").set(render_var_path)
+            if modH_list[int(variant[-variant_digit_number:])-1] is not None:
+                ref_geo_render = lopnet.createNode("reference")
+                ref_geo_render.setName(f"ref_geo_render{variant[-variant_digit_number:]}")
+                ref_geo_render.setInput(0, node_input)
+                ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
+                ref_geo_render.parm("filepath1").set(render_var_path)
+            else:
+                # if there is no modH aviable, we copy the ModL
+                ref_geo_render = lopnet.createNode("reference")
+                ref_geo_render.setName(f"ref_geo_render{variant[-variant_digit_number:]}")
+                ref_geo_render.setInput(0, node_input)
+                ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
+                ref_geo_render.parm("filepath1").set(proxy_var_path)
 
             config_geo_render = lopnet.createNode("configureprimitive")
             config_geo_render.setName(f"config_geo_render{variant[-variant_digit_number:]}")
@@ -625,7 +633,7 @@ def nodes_var_geo(tasks: list[str], asset_name: str, node_input: Any, detections
             polyreduce1.setName("polyreduce1")
             polyreduce1.setInput(0, usd_import1)
             polyreduce1.parm("target").set(2) #output polygone coun
-            polyreduce1.parm("finalcount").set(3000)
+            polyreduce1.parm("finalcount").set(autoproxy_polygone_number)
 
             import_sop1 = ref_geo_prox.createNode("sopimport")
             import_sop1.setName("import_sop1")
@@ -650,11 +658,19 @@ def nodes_var_geo(tasks: list[str], asset_name: str, node_input: Any, detections
         config_geo_prox.parm("purpose").set("proxy")
         config_geo_prox.parm("setkind").set(1)
 
-        ref_geo_render = lopnet.createNode("reference")
-        ref_geo_render.setName("ref_geo_render1")
-        ref_geo_render.setInput(0, node_input)
-        ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
-        ref_geo_render.parm("filepath1").set(render_path)
+        if detect_geo["ModH"]:
+            ref_geo_render = lopnet.createNode("reference")
+            ref_geo_render.setName("ref_geo_render1")
+            ref_geo_render.setInput(0, node_input)
+            ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
+            ref_geo_render.parm("filepath1").set(render_path)
+        else:
+            # if there is no modH aviable, we copy the ModL
+            ref_geo_render = lopnet.createNode("reference")
+            ref_geo_render.setName("ref_geo_render1")
+            ref_geo_render.setInput(0, node_input)
+            ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
+            ref_geo_render.parm("filepath1").set(proxy_path)
 
         config_geo_render = lopnet.createNode("configureprimitive")
         config_geo_render.setName("config_geo_render1")
