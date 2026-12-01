@@ -26,7 +26,7 @@
 
 #import modules
 import hou # type: ignore
-import json, re, os
+import json, re, os, time, shutil, subprocess
 from typing import Any
 from Scripts.DaisyTools.core.core import get_core
 from Scripts.DaisyTools.core.get_entity_info import get_entity_info
@@ -124,3 +124,178 @@ def render_single_layer(kwargs: dict[str, Any]) -> None:
 
 def render_all_layers(kwargs: dict[str, Any]) -> None:
     print(kwargs)
+
+
+##########################################################################################################################################
+#=========================================================== FARM / DEADLINE =============================================================
+##########################################################################################################################################
+
+FARM_TOPNET = "topnet1"
+FARM_SCHEDULER = "deadlinescheduler1"
+
+FARM_ENV_FILE = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "lib", "farm_env.json"))
+
+TASK_ENV_COUNT = "deadline_envmulti"
+TASK_ENV_NAME = "deadline_envname{}"
+TASK_ENV_VALUE = "deadline_envvalue{}"
+JOB_KV_COUNT = "deadline_jobfilekvpair"
+JOB_KV_KEY = "deadline_jobfilekey{}"
+JOB_KV_VALUE = "deadline_jobfilevalue{}"
+MULTIPARM_START = 1
+
+PDGTEMP_MAX_AGE_HOURS = 24
+
+
+def _load_farm_env() -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[tuple[str, str]]]:
+    #-----------------------------------------------------------------------#
+    # Read the farm environment variables from lib/farm_env.json            #
+    #                                                                       #
+    # returns three lists of (name, value): the variables sent to the       #
+    # tasks, the ones only sent to the graph, and the job info keys         #
+    #-----------------------------------------------------------------------#
+
+    with open(FARM_ENV_FILE, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return (
+        list(data.get("task_env", {}).items()),
+        list(data.get("graph_only_env", {}).items()),
+        list(data.get("job_info", {}).items()),
+    )
+
+_DEADLINE_CACHE = {}
+DEADLINE_CACHE_SECONDS = 60
+
+
+def _deadline_cmd() -> str:
+    #-----------------------------------------------------------------------#
+    # Return the path of deadlinecommand, from DEADLINE_PATH if it is set   #
+    #-----------------------------------------------------------------------#
+
+    root = os.environ.get("DEADLINE_PATH", "")
+    exe = os.path.join(root, "deadlinecommand.exe" if os.name == "nt" else "deadlinecommand")
+    return exe if os.path.isfile(exe) else "deadlinecommand"
+
+
+def _deadline_list(flag: str, timeout: int = 15) -> list[str]:
+    #-----------------------------------------------------------------------#
+    # Ask deadlinecommand for a list (pools, groups...), cached for a while #
+    #                                                                       #
+    # flag = deadlinecommand argument (ex: -pools)                          #
+    # timeout = maximum wait in seconds                                     #
+    #-----------------------------------------------------------------------#
+
+    # the menu script runs every time the menu is opened
+    cached = _DEADLINE_CACHE.get(flag)
+    if cached and cached[1] and time.time() - cached[0] < DEADLINE_CACHE_SECONDS:
+        return cached[1]
+    try:
+        out = subprocess.run([_deadline_cmd(), flag], capture_output=True, text=True,
+                             timeout=timeout,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        items = [line.strip() for line in out.splitlines() if line.strip()]
+    except Exception as e:
+        print(f"deadline {flag}: {e}")
+        return cached[1] if cached else []
+    _DEADLINE_CACHE[flag] = (time.time(), items)
+    return items
+
+
+def get_deadline_pools() -> list[str]:
+    #-----------------------------------------------------------------------#
+    # Return the list of the Deadline pools                                 #
+    #-----------------------------------------------------------------------#
+
+    return _deadline_list("-pools")
+
+
+def get_deadline_groups() -> list[str]:
+    #-----------------------------------------------------------------------#
+    # Return the list of the Deadline groups                                #
+    #-----------------------------------------------------------------------#
+
+    return _deadline_list("-groups")
+
+
+def _menu(items: list[str]) -> list[str]:
+    #-----------------------------------------------------------------------#
+    # Format a list as a Houdini menu: [token, label, token, label...]      #
+    #                                                                       #
+    # items = menu entries, "none" is used if the list is empty             #
+    #-----------------------------------------------------------------------#
+
+    return [x for item in (items or ["none"]) for x in (item, item)]
+
+
+def pool_menu(*args: Any, **kwargs: Any) -> list[str]:
+    #-----------------------------------------------------------------------#
+    # Menu script of the pool parm, list the Deadline pools                 #
+    #-----------------------------------------------------------------------#
+
+    return _menu(get_deadline_pools())
+
+
+def group_menu(*args: Any, **kwargs: Any) -> list[str]:
+    #-----------------------------------------------------------------------#
+    # Menu script of the group parm, list the Deadline groups               #
+    #-----------------------------------------------------------------------#
+
+    return _menu(get_deadline_groups())
+
+
+def _fill_multiparm(node: hou.Node, count_parm: str, key_fmt: str, value_fmt: str, pairs: list[tuple[str, str]]) -> None:
+    #-----------------------------------------------------------------------#
+    # Fill a multiparm with (key, value) pairs                              #
+    #                                                                       #
+    # node = node holding the multiparm                                     #
+    # count_parm = name of the multiparm counter                            #
+    # key_fmt = name of the key parm, with {} for the index                 #
+    # value_fmt = name of the value parm, with {} for the index             #
+    # pairs = list of (key, value)                                          #
+    #-----------------------------------------------------------------------#
+
+    # start from zero each time so nothing piles up from one send to another
+    node.parm(count_parm).set(0)
+    node.parm(count_parm).set(len(pairs))
+    for i, (key, value) in enumerate(pairs, start=MULTIPARM_START):
+        node.parm(key_fmt.format(i)).set(key)
+        node.parm(value_fmt.format(i)).set(value)
+
+
+def apply_farm_env(hda: hou.Node) -> None:
+    #-----------------------------------------------------------------------#
+    # Set the environment variables and job info on the Deadline scheduler  #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    #-----------------------------------------------------------------------#
+
+    scheduler = hda.node(f"{FARM_TOPNET}/{FARM_SCHEDULER}")
+    studio_env, graph_only_env, job_info = _load_farm_env()
+
+    task_env = studio_env
+    graph_env = task_env + graph_only_env
+
+    _fill_multiparm(scheduler, TASK_ENV_COUNT, TASK_ENV_NAME, TASK_ENV_VALUE, task_env)
+
+    job_kv = [(f"EnvironmentKeyValue{i}", f"{k}={v}") for i, (k, v) in enumerate(graph_env)]
+    job_kv += job_info
+    _fill_multiparm(scheduler, JOB_KV_COUNT, JOB_KV_KEY, JOB_KV_VALUE, job_kv)
+
+
+def cleanup_pdgtemp(max_age_hours: int = PDGTEMP_MAX_AGE_HOURS) -> None:
+    #-----------------------------------------------------------------------#
+    # Delete the old PDG temp folders, never the ones of a running job      #
+    #                                                                       #
+    # max_age_hours = folders older than this are deleted                   #
+    #-----------------------------------------------------------------------#
+
+    root = hou.text.expandString("$HIP/pdgtemp")
+    if not os.path.isdir(root):
+        return
+    limit = time.time() - max_age_hours * 3600
+    for name in os.listdir(root):
+        folder = os.path.join(root, name)
+        try:
+            if os.path.isdir(folder) and os.path.getmtime(folder) < limit:
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass

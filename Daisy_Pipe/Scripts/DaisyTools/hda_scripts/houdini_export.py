@@ -1,4 +1,6 @@
-import hou, os, re, json, shutil, time, subprocess
+import hou, os, re, time
+from types import ModuleType
+from typing import Any, Optional
 from pxr import Sdf, Vt
 from Scripts.DaisyTools.core.core import get_core, houdini_relative_path, USD_FILE_FORMAT, create_master, create_master_clips, USD_CAM_KEYFRAMES, resolve_root_prim
 from Scripts.DaisyTools.core.get_entity_info import get_entity_info
@@ -20,26 +22,17 @@ LAYER_BREAK_PARM = "layerbreak"
 STRIP_PARM = "striplayerbreaks"
 SAVE_STYLE_PARM = "savestyle"
 
-FARM_TOPNET = "topnet1"
-FARM_SCHEDULER = "deadlinescheduler1"
-
-FARM_ENV_FILE = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "lib", "farm_env.json"))
-
-# Noms internes des multiparms du deadlinescheduler1
-TASK_ENV_COUNT = "deadline_envmulti"
-TASK_ENV_NAME = "deadline_envname{}"
-TASK_ENV_VALUE = "deadline_envvalue{}"
-JOB_KV_COUNT = "deadline_jobfilekvpair"
-JOB_KV_KEY = "deadline_jobfilekey{}"
-JOB_KV_VALUE = "deadline_jobfilevalue{}"
-MULTIPARM_START = 1  # 0 si la première entrée du scheduler est numérotée 0
-
-PDGTEMP_MAX_AGE_HOURS = 24
 
 # ---------- Version ----------
 
-def _selected_version(hda):
-    # None = Prism prend la prochaine version dispo
+def _selected_version(hda: hou.Node) -> Optional[str]:
+    #-----------------------------------------------------------------------#
+    # Return the version chosen on the HDA                                  #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # returns None when Prism has to take the next available version        #
+    #-----------------------------------------------------------------------#
+
     if hda.parm(NEXT_VERSION_PARM).evalAsInt():
         return None
     num = max(1, hda.parm(VERSION_NUM_PARM).evalAsInt())
@@ -47,9 +40,17 @@ def _selected_version(hda):
     return f"v{num:0{padding}d}"
 
 
-# ---------- Chemins ----------
+# ---------- Paths ----------
 
-def _product_path(extension, version, wedge=None):
+def _product_path(extension: str, version: Optional[str], wedge: Optional[str] = None) -> str:
+    #-----------------------------------------------------------------------#
+    # Generate the Prism product path of the current entity and task        #
+    #                                                                       #
+    # extension = file extension, with or without the dot                   #
+    # version = version name (ex: v0001), None for the next available       #
+    # wedge = optional wedge name (ex: proxy)                               #
+    #-----------------------------------------------------------------------#
+
     info = get_entity_info()
     kwargs = dict(
         entity=info["entity"],
@@ -63,21 +64,45 @@ def _product_path(extension, version, wedge=None):
     return get_core().products.generateProductPath(**kwargs)
 
 
-def create_path(hda):
+def create_path(hda: hou.Node) -> str:
+    #-----------------------------------------------------------------------#
+    # Build the export path of the main file, relative to the hip           #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    #-----------------------------------------------------------------------#
+
     extension = hda.parm("extension").evalAsString()
     return houdini_relative_path(_product_path(extension, _selected_version(hda)))
 
 
-def create_master_path(hda):
+def create_master_path(hda: hou.Node) -> str:
+    #-----------------------------------------------------------------------#
+    # Build the path of the master file                                     #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    #-----------------------------------------------------------------------#
+
     return _product_path(USD_FILE_FORMAT, "master")
 
 
-def create_proxy_path(hda):
+def create_proxy_path(hda: hou.Node) -> str:
+    #-----------------------------------------------------------------------#
+    # Build the export path of the proxy file, relative to the hip          #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    #-----------------------------------------------------------------------#
+
     extension = hda.parm("extension").evalAsString()
     return houdini_relative_path(_product_path(extension, _selected_version(hda), wedge=PROXY_WEDGE))
 
 
-def create_proxy_master_path(hda):
+def create_proxy_master_path(hda: hou.Node) -> str:
+    #-----------------------------------------------------------------------#
+    # Build the path of the proxy master file                               #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    #-----------------------------------------------------------------------#
+
     base, ext = os.path.splitext(create_master_path(hda))
     return f"{base}_{PROXY_WEDGE}{ext}"
 
@@ -88,42 +113,77 @@ MASTER_PATH_BUILDERS = {
 }
 
 
-def has_proxy_input(hda):
+def has_proxy_input(hda: hou.Node) -> bool:
+    #-----------------------------------------------------------------------#
+    # Check if something is connected to the second input (proxy)           #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    #-----------------------------------------------------------------------#
+
     inputs = hda.inputs()
     return len(inputs) > 1 and inputs[1] is not None
 
 
-def _get_frame_range(hda):
+def _get_frame_range(hda: hou.Node) -> Optional[tuple[int, int]]:
+    #-----------------------------------------------------------------------#
+    # Return the (start, end) frame range of the export                     #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # returns None when the node exports a single frame                     #
+    #-----------------------------------------------------------------------#
+
     if hda.parm("trange").evalAsInt() == 0:
         return None
-    # f1/f2 sont des parms float (frame range Houdini) : evalAsInt() lève une TypeError
     return (int(round(hda.parm("f1").eval())), int(round(hda.parm("f2").eval())))
 
 
-def is_file_per_frame(hda):
+def is_file_per_frame(hda: hou.Node) -> bool:
+    #-----------------------------------------------------------------------#
+    # Check if the export writes one file per frame                         #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    #-----------------------------------------------------------------------#
+
     frame_range = _get_frame_range(hda)
     if not frame_range or frame_range[0] == frame_range[1]:
         return False
     return hda.parm("animationtype").evalAsString() == FILE_PER_FRAME
 
 
-def _with_frame_token(path, per_frame):
-    # En file per frame, $F4 dans le chemin suffit : le USD ROP écrit
-    # alors un fichier séparé pour chaque frame
+def _with_frame_token(path: str, per_frame: bool) -> str:
+    #-----------------------------------------------------------------------#
+    # Add the frame token to the path when exporting one file per frame     #
+    #                                                                       #
+    # path = export path                                                    #
+    # per_frame = True when the export is file per frame                    #
+    #-----------------------------------------------------------------------#
+
     if not per_frame:
         return path
     base, ext = os.path.splitext(path)
     return f"{base}{FRAME_TOKEN}{ext}"
 
 
-def _base_path(hda, parm_name):
-    # Chemin sans numéro de frame (version, versionInfo, clips, cleanup)
+def _base_path(hda: hou.Node, parm_name: str) -> str:
+    #-----------------------------------------------------------------------#
+    # Return the path of a parm without frame token, variables expanded     #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # parm_name = name of the path parm                                     #
+    #-----------------------------------------------------------------------#
+
     raw = hda.parm(parm_name).unexpandedString().replace(FRAME_TOKEN, "")
     return hou.text.expandString(raw)
 
 
-def _master_path(hda, master_parm):
-    # Fallback si le parm est vide (update_path a échoué en silence)
+def _master_path(hda: hou.Node, master_parm: str) -> str:
+    #-----------------------------------------------------------------------#
+    # Return the master path, rebuild it if the parm is empty               #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # master_parm = name of the master path parm                            #
+    #-----------------------------------------------------------------------#
+
     path = hda.parm(master_parm).eval()
     if not path:
         path = MASTER_PATH_BUILDERS[master_parm](hda)
@@ -131,16 +191,27 @@ def _master_path(hda, master_parm):
     return path
 
 
-def _set_path(parm, value):
-    # Si le parm a une expression/keyframe, set() écrirait dans l'expression
+def _set_path(parm: hou.Parm, value: str) -> None:
+    #-----------------------------------------------------------------------#
+    # Write a path in a parm, removing any expression or keyframe on it     #
+    #                                                                       #
+    # parm = parm to write                                                  #
+    # value = path to set                                                   #
+    #-----------------------------------------------------------------------#
+
     parm.deleteAllKeyframes()
     parm.set(value.replace("\\", "\\\\"))
 
 
-def update_path(hda=None, strict=False, **kwargs):
+def update_path(hda: Optional[hou.Node] = None, strict: bool = False, **kwargs: Any) -> None:
+    #-----------------------------------------------------------------------#
+    # Update every path parm of the HDA and the Deadline environment        #
+    #                                                                       #
+    # hda = Daisy Export node, taken from kwargs or the context if None     #
+    # strict = raise the errors instead of only printing them               #
+    #-----------------------------------------------------------------------#
+
     hda = hda or kwargs.get("node") or hou.pwd()
-    # Le default de "path" est une expression hscript vide : si le chemin n'est pas
-    # écrit, les nodes internes qui lisent ../path tombent en "Expression stack error"
     for name in ("path", "masterpath", "proxypath", "proxymasterpath"):
         hda.parm(name).deleteAllKeyframes()
     try:
@@ -160,27 +231,36 @@ def update_path(hda=None, strict=False, **kwargs):
         if strict:
             raise
 
-    # Variables Deadline posées dès la création du node (OnCreated appelle update_path),
-    # puis rafraîchies à chaque update_path (changement d'extra_env, envoi farm...)
     try:
-        _apply_farm_env(hda)
+        _deadline().apply_farm_env(hda)
     except Exception as e:
         print(f"[{hda.path()}] farm env: {e}")
         if strict:
             raise
 
 
-def _frame_paths(hda, file_parm):
+def _frame_paths(hda: hou.Node, file_parm: str) -> list[str]:
+    #-----------------------------------------------------------------------#
+    # Return the path of every frame file of the export                     #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # file_parm = name of the path parm                                     #
+    #-----------------------------------------------------------------------#
+
     start, end = _get_frame_range(hda)
     parm = hda.parm(file_parm)
     return [parm.evalAtFrame(frame) for frame in range(int(start), int(end) + 1)]
 
 
-# ---------- Cache USD ----------
+# ---------- USD cache ----------
 
-def _reload_layers(paths):
-    # En écrasement, Houdini garde l'ancienne version en mémoire :
-    # sans reload, le master serait construit sur des données périmées
+def _reload_layers(paths: list[str]) -> None:
+    #-----------------------------------------------------------------------#
+    # Reload the USD layers from disk so Houdini drops its cached version   #
+    #                                                                       #
+    # paths = list of layer paths                                           #
+    #-----------------------------------------------------------------------#
+
     for path in paths:
         if not path:
             continue
@@ -194,9 +274,15 @@ def _reload_layers(paths):
 
 # ---------- Validation ----------
 
-def _parm_value(node, name, default=None):
-    # Parms move from one hda revision to the next: a missing one must not break
-    # the check itself
+def _parm_value(node: hou.Node, name: str, default: Any = None) -> Any:
+    #-----------------------------------------------------------------------#
+    # Evaluate a parm, or return a default if it is missing or fails        #
+    #                                                                       #
+    # node = node holding the parm                                          #
+    # name = parm name                                                      #
+    # default = value returned when the parm cannot be evaluated            #
+    #-----------------------------------------------------------------------#
+
     parm = node.parm(name)
     if parm is None:
         return default
@@ -206,26 +292,34 @@ def _parm_value(node, name, default=None):
         return default
 
 
-def _on_off(value):
+def _on_off(value: Any) -> str:
+    #-----------------------------------------------------------------------#
+    # Return a toggle value as text (ON, OFF or unknown)                    #
+    #                                                                       #
+    # value = toggle value, None when unknown                               #
+    #-----------------------------------------------------------------------#
+
     return "unknown" if value is None else ("ON" if value else "OFF")
 
 
-def _stripping_nodes(hda):
-    # A Daisy Import with "Layer Break" on puts everything it loads above a layer
-    # break: with striplayerbreaks the rop drops it and the file comes out empty
+def _stripping_nodes(hda: hou.Node) -> tuple[list[str], list[str]]:
+    #-----------------------------------------------------------------------#
+    # Find the upstream nodes that can empty the exported file              #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # returns the Daisy Import nodes with Layer Break on, and the           #
+    # Layer Break nodes, as two lists of paths                              #
+    #-----------------------------------------------------------------------#
+
     try:
-        # defaults only: follow_subnets=True stops the walk at the first hda and
-        # would miss the imports chained behind it
         ancestors = hda.inputAncestors()
     except hou.Error:
         return [], []
 
     imports, breaks = [], []
     for node in ancestors:
-        # nothing an artist can act on lives inside a locked hda
         if node.isInsideLockedHDA():
             continue
-        # match on the substring so a future ::1.0 namespace keeps working
         type_name = node.type().name()
         if DAISY_IMPORT_TYPE in type_name:
             if _parm_value(node, LAYER_BREAK_PARM, 0):
@@ -235,8 +329,13 @@ def _stripping_nodes(hda):
     return imports, breaks
 
 
-def _empty_export_hint(hda):
-    # Name the nodes to fix instead of leaving the artist to search the whole network
+def _empty_export_hint(hda: hou.Node) -> str:
+    #-----------------------------------------------------------------------#
+    # Build the message explaining why an export may be empty               #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    #-----------------------------------------------------------------------#
+
     imports, breaks = _stripping_nodes(hda)
 
     lines = []
@@ -261,27 +360,35 @@ def _empty_export_hint(hda):
     return "\n".join(lines)
 
 
-def _export_error(hda, path, error):
-    # The layer break hint only makes sense when the file really came out empty:
-    # a several roots error has nothing to do with it
+def _export_error(hda: hou.Node, path: str, error: Exception) -> str:
+    #-----------------------------------------------------------------------#
+    # Return the error message, with a hint if the exported file is empty   #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # path = exported file                                                  #
+    # error = error raised while checking the file                          #
+    #-----------------------------------------------------------------------#
+
     layer = Sdf.Layer.Find(path)
     if layer is not None and not layer.rootPrims and not layer.subLayerPaths:
         return f"{error}\n\n{_empty_export_hint(hda)}"
     return str(error)
 
 
-def _check_export(hda, file_parm):
-    # The rop can succeed and still write stage metadata only: validate before Prism
-    # records anything, otherwise an empty file becomes a published version
+def _check_export(hda: hou.Node, file_parm: str) -> None:
+    #-----------------------------------------------------------------------#
+    # Check that the exported file has a valid root prim                    #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # file_parm = name of the path parm                                     #
+    #-----------------------------------------------------------------------#
+
     if is_file_per_frame(hda):
         frame_paths = _frame_paths(hda, file_parm)
-        # every frame comes out of the same network: first and last are enough
         paths = [frame_paths[0], frame_paths[-1]] if frame_paths else []
     else:
         paths = [_base_path(hda, file_parm)]
 
-    # on an overwrite Houdini still holds the previous layer in memory: without a
-    # reload the check would read stale, non empty data (same reason as save_master)
     _reload_layers(paths)
 
     default_prim = (_parm_value(hda, "defaultprim", "") or "").lstrip("/")
@@ -295,7 +402,15 @@ def _check_export(hda, file_parm):
 
 # ---------- Master ----------
 
-def save_master(hda=None, file_parm="path", master_parm="masterpath"):
+def save_master(hda: Optional[hou.Node] = None, file_parm: str = "path", master_parm: str = "masterpath") -> Any:
+    #-----------------------------------------------------------------------#
+    # Create or update the master file pointing to the exported version     #
+    #                                                                       #
+    # hda = Daisy Export node, taken from the context if None               #
+    # file_parm = name of the exported file parm                            #
+    # master_parm = name of the master file parm                            #
+    #-----------------------------------------------------------------------#
+
     hda = hda or hou.pwd()
 
     if not hda.parm("updatemaster").evalAsInt():
@@ -330,10 +445,15 @@ def save_master(hda=None, file_parm="path", master_parm="masterpath"):
     return result
 
 
-# ---------- Clés caméra ----------
+# ---------- Camera keyframes ----------
 
-def _parm_keyframes(parm):
-    # Un parm sans clé peut référencer un autre parm animé via ch()
+def _parm_keyframes(parm: hou.Parm) -> set[int]:
+    #-----------------------------------------------------------------------#
+    # Return the frames where a parm has a keyframe                         #
+    #                                                                       #
+    # parm = parm to check, its referenced parm is used if it has none      #
+    #-----------------------------------------------------------------------#
+
     keyframes = parm.keyframes()
     if not keyframes:
         referenced = parm.getReferencedParm()
@@ -342,14 +462,27 @@ def _parm_keyframes(parm):
     return {int(round(key.frame())) for key in keyframes}
 
 
-def _values_differ(a, b, tolerance=1e-6):
+def _values_differ(a: Any, b: Any, tolerance: float = 1e-6) -> bool:
+    #-----------------------------------------------------------------------#
+    # Compare two values, numbers are compared with a tolerance             #
+    #                                                                       #
+    # a, b = values to compare                                              #
+    # tolerance = maximum difference between two numbers considered equal   #
+    #-----------------------------------------------------------------------#
+
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return abs(a - b) > tolerance
     return a != b
 
 
-def _camera_moves_at(parms, frame):
-    # Une clé ne sert que si la caméra bouge avant ou après elle
+def _camera_moves_at(parms: list[hou.Parm], frame: int) -> bool:
+    #-----------------------------------------------------------------------#
+    # Check if the camera really changes around a given frame               #
+    #                                                                       #
+    # parms = animated parms of the camera                                  #
+    # frame = frame to check                                                #
+    #-----------------------------------------------------------------------#
+
     for parm in parms:
         value = parm.evalAtFrame(frame)
         if any(_values_differ(value, parm.evalAtFrame(other)) for other in (frame - 1, frame + 1)):
@@ -357,9 +490,13 @@ def _camera_moves_at(parms, frame):
     return False
 
 
-def get_camera_keyframes():
-    # Frames des clés posées sur chaque caméra de shot, par nom de prim
-    # (le nom du node peut différer du prim, ex. node dupliqué d'une autre séquence)
+def get_camera_keyframes() -> dict[str, list[int]]:
+    #-----------------------------------------------------------------------#
+    # Collect the keyframes of every Daisy camera of the stage              #
+    #                                                                       #
+    # returns a dict {camera prim name: sorted list of frames}              #
+    #-----------------------------------------------------------------------#
+
     cameras = hou.lopNodeTypeCategory().nodeTypes()["camera"].instances()
     keyframes = {}
     for camera in cameras:
@@ -380,9 +517,14 @@ def get_camera_keyframes():
     return {name: sorted(frames) for name, frames in keyframes.items()}
 
 
-def write_camera_keyframes(file_path, keyframes):
-    # USD ne garde que des valeurs par frame : on note les frames des clés Houdini
-    # en customData sur la prim caméra pour que Maya puisse les retrouver
+def write_camera_keyframes(file_path: str, keyframes: dict[str, list[int]]) -> None:
+    #-----------------------------------------------------------------------#
+    # Write the camera keyframes in the custom data of the camera prims     #
+    #                                                                       #
+    # file_path = exported USD file                                         #
+    # keyframes = dict {camera prim name: list of frames}                   #
+    #-----------------------------------------------------------------------#
+
     if not keyframes:
         return
 
@@ -392,7 +534,7 @@ def write_camera_keyframes(file_path, keyframes):
         print(f"write_camera_keyframes: layer introuvable {file_path}")
         return
 
-    def visit(path):
+    def visit(path: Sdf.Path) -> None:
         if not path.IsPrimPath() or path.name not in keyframes:
             return
         spec = layer.GetPrimAtPath(path)
@@ -408,7 +550,15 @@ def write_camera_keyframes(file_path, keyframes):
 
 # ---------- Thumbnail ----------
 
-def update_thumbnail(hda, core, path):
+def update_thumbnail(hda: hou.Node, core: Any, path: str) -> None:
+    #-----------------------------------------------------------------------#
+    # Capture the viewport and save it as the product and scene preview     #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # core = Prism core                                                     #
+    # path = exported file, the preview is saved next to it                 #
+    #-----------------------------------------------------------------------#
+
     if not hda.parm("updateThumbnail").evalAsInt():
         return
 
@@ -431,13 +581,20 @@ def update_thumbnail(hda, core, path):
 
 # ---------- Post-export ----------
 
-def _wait_for_file(path, timeout=30, interval=2):
-    # Sur la farm, le fichier est écrit par une autre machine : le cache SMB peut le cacher quelques secondes
+def _wait_for_file(path: str, timeout: int = 30, interval: int = 2) -> bool:
+    #-----------------------------------------------------------------------#
+    # Wait until a file appears on disk (the network cache can be slow)     #
+    #                                                                       #
+    # path = file to wait for                                               #
+    # timeout = maximum wait in seconds                                     #
+    # interval = seconds between two checks                                 #
+    #-----------------------------------------------------------------------#
+
     end = time.time() + timeout
     while True:
         folder = os.path.dirname(path)
         if os.path.isdir(folder):
-            os.listdir(folder)  # force le rafraîchissement du cache du dossier
+            os.listdir(folder)
         if os.path.isfile(path):
             return True
         if time.time() >= end:
@@ -445,7 +602,14 @@ def _wait_for_file(path, timeout=30, interval=2):
         time.sleep(interval)
 
 
-def _check_written(hda, file_parm):
+def _check_written(hda: hou.Node, file_parm: str) -> None:
+    #-----------------------------------------------------------------------#
+    # Check that the exported file(s) exist on disk                         #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # file_parm = name of the path parm                                     #
+    #-----------------------------------------------------------------------#
+
     if is_file_per_frame(hda):
         missing = [p for p in _frame_paths(hda, file_parm) if not _wait_for_file(p, timeout=10)]
         if missing:
@@ -456,7 +620,18 @@ def _check_written(hda, file_parm):
             raise hou.NodeError(f"Fichier exporté introuvable : '{path}'")
 
 
-def _finalize_export(hda, file_parm, master_parm, thumbnail=True, master_info=True, farm=False):
+def _finalize_export(hda: hou.Node, file_parm: str, master_parm: str, thumbnail: bool = True, master_info: bool = True, farm: bool = False) -> None:
+    #-----------------------------------------------------------------------#
+    # Check the export, update the master and write the version info        #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # file_parm = name of the exported file parm                            #
+    # master_parm = name of the master file parm                            #
+    # thumbnail = update the thumbnail                                      #
+    # master_info = write the version info of the master                    #
+    # farm = True when running on the farm (no UI, no version cleanup)      #
+    #-----------------------------------------------------------------------#
+
     core = get_core()
     info = get_entity_info()
     entity = info["entity"]
@@ -487,7 +662,6 @@ def _finalize_export(hda, file_parm, master_parm, thumbnail=True, master_info=Tr
     core.saveVersionInfo(filepath=info_path, details=details)
     print(f"[finalize] versionInfo écrit : {os.path.isfile(info_path)}")
 
-    # La capture viewport demande une UI : jamais sur la farm
     if thumbnail and not farm:
         update_thumbnail(hda, core, path)
 
@@ -495,17 +669,28 @@ def _finalize_export(hda, file_parm, master_parm, thumbnail=True, master_info=Tr
         master_info_path = core.products.getVersionInfoPathFromProductFilepath(master_path)
         core.saveVersionInfo(filepath=master_info_path, details=details)
 
-    # Le cleanup ouvre une popup : sur la farm personne ne pourrait y répondre
     if not farm:
         check_version_limit_for_output(core, entity, task, path, parent=get_main_window())
 
 
-def post_export(hda=None):
+def post_export(hda: Optional[hou.Node] = None) -> None:
+    #-----------------------------------------------------------------------#
+    # Finalize the main export once the ROP has written the file            #
+    #                                                                       #
+    # hda = Daisy Export node, taken from the context if None               #
+    #-----------------------------------------------------------------------#
+
     hda = hda or hou.pwd()
     _finalize_export(hda, "path", "masterpath", thumbnail=True, master_info=True)
 
 
-def proxy_post_export(hda=None):
+def proxy_post_export(hda: Optional[hou.Node] = None) -> None:
+    #-----------------------------------------------------------------------#
+    # Finalize the proxy export once the ROP has written the file           #
+    #                                                                       #
+    # hda = Daisy Export node, taken from the context if None               #
+    #-----------------------------------------------------------------------#
+
     hda = hda or hou.pwd()
     if not has_proxy_input(hda):
         return
@@ -514,7 +699,14 @@ def proxy_post_export(hda=None):
 
 # ---------- Export ----------
 
-def _set_wait_text(wait, text):
+def _set_wait_text(wait: Any, text: str) -> None:
+    #-----------------------------------------------------------------------#
+    # Change the text of the wait popup and refresh the UI                  #
+    #                                                                       #
+    # wait = Prism wait popup                                               #
+    # text = new message                                                    #
+    #-----------------------------------------------------------------------#
+
     if getattr(wait, "msg", None):
         wait.msg.setText(text)
     try:
@@ -524,21 +716,41 @@ def _set_wait_text(wait, text):
     QCoreApplication.processEvents()
 
 
-def _render_rop(rop):
+def _render_rop(rop: hou.Node) -> None:
+    #-----------------------------------------------------------------------#
+    # Execute a ROP and raise its errors                                    #
+    #                                                                       #
+    # rop = USD ROP to execute                                              #
+    #-----------------------------------------------------------------------#
+
     rop.parm("execute").pressButton()
     errors = rop.errors()
     if errors:
         raise hou.NodeError(f"{rop.path()} : {' / '.join(errors)}")
 
 
-def _report_error(hda, step, error):
+def _report_error(hda: hou.Node, step: str, error: Exception) -> None:
+    #-----------------------------------------------------------------------#
+    # Print an error and show it in a popup when the UI is available        #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    # step = name of the step that failed                                   #
+    # error = error raised                                                  #
+    #-----------------------------------------------------------------------#
+
     msg = f"{step} : {error}"
     print(f"[{hda.path()}] {msg}")
     if hou.isUIAvailable():
         hou.ui.displayMessage(msg, severity=hou.severityType.Error, title="Daisy Export")
 
 
-def on_export(kwargs):
+def on_export(kwargs: dict[str, Any]) -> None:
+    #-----------------------------------------------------------------------#
+    # Export the stage locally with the USD ROPs, then finalize it          #
+    #                                                                       #
+    # kwargs = dict taken from the callback of the HDA                      #
+    #-----------------------------------------------------------------------#
+
     hda = kwargs["node"]
     core = get_core()
     export_proxy = has_proxy_input(hda)
@@ -568,132 +780,38 @@ def on_export(kwargs):
 
 # ---------- Farm ----------
 
-def _load_farm_env():
-    with open(FARM_ENV_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    # Les dict JSON gardent leur ordre : les variables partent dans l'ordre du fichier
-    return (
-        list(data.get("task_env", {}).items()),
-        list(data.get("graph_only_env", {}).items()),
-        list(data.get("job_info", {}).items()),
-    )
+def _deadline() -> ModuleType:
+    #-----------------------------------------------------------------------#
+    # Import deadline_for_hda only when needed                              #
+    #                                                                       #
+    # the module reads the Prism info when imported, so a top level import  #
+    # would stop this file from loading without a Prism entity (farm...)    #
+    #-----------------------------------------------------------------------#
+
+    from Scripts.DaisyTools.hda_scripts import deadline_for_hda
+    return deadline_for_hda
 
 
-def _user_env(hda):
-    # Variables ajoutées par l'artiste dans le multiparm extra_env du HDA
-    pairs = []
-    count_parm = hda.parm("extra_env")
-    if count_parm is None:
-        return pairs
-    for i in range(1, count_parm.evalAsInt() + 1):
-        name = hda.parm(f"extra_env_name{i}").unexpandedString().strip()
-        if name:
-            pairs.append((name, hda.parm(f"extra_env_value{i}").unexpandedString()))
-    return pairs
+def on_farm_export(kwargs: dict[str, Any]) -> None:
+    #-----------------------------------------------------------------------#
+    # Send the export to Deadline                                           #
+    #                                                                       #
+    # kwargs = dict taken from the callback of the HDA                      #
+    #-----------------------------------------------------------------------#
 
-
-_DEADLINE_CACHE = {}
-DEADLINE_CACHE_SECONDS = 60
-
-
-def _deadline_cmd():
-    root = os.environ.get("DEADLINE_PATH", "")
-    exe = os.path.join(root, "deadlinecommand.exe" if os.name == "nt" else "deadlinecommand")
-    return exe if os.path.isfile(exe) else "deadlinecommand"
-
-
-def _deadline_list(flag, timeout=15):
-    # Cache : Houdini relance le menu script à chaque ouverture du menu
-    cached = _DEADLINE_CACHE.get(flag)
-    if cached and cached[1] and time.time() - cached[0] < DEADLINE_CACHE_SECONDS:
-        return cached[1]
-    try:
-        out = subprocess.run([_deadline_cmd(), flag], capture_output=True, text=True,
-                             timeout=timeout,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-        items = [line.strip() for line in out.splitlines() if line.strip()]
-    except Exception as e:
-        print(f"deadline {flag}: {e}")
-        return cached[1] if cached else []
-    _DEADLINE_CACHE[flag] = (time.time(), items)
-    return items
-
-
-def get_deadline_pools():
-    return _deadline_list("-pools")
-
-
-def get_deadline_groups():
-    return _deadline_list("-groups")
-
-
-def _menu(items):
-    # Menu Houdini : [valeur, label, valeur, label, ...]
-    return [x for item in (items or ["none"]) for x in (item, item)]
-
-
-def pool_menu(*args, **kwargs):
-    return _menu(get_deadline_pools())
-
-
-def group_menu(*args, **kwargs):
-    return _menu(get_deadline_groups())
-
-
-def _fill_multiparm(node, count_parm, key_fmt, value_fmt, pairs):
-    # On repart de zéro à chaque envoi : pas d'accumulation d'un envoi à l'autre
-    node.parm(count_parm).set(0)
-    node.parm(count_parm).set(len(pairs))
-    for i, (key, value) in enumerate(pairs, start=MULTIPARM_START):
-        node.parm(key_fmt.format(i)).set(key)
-        node.parm(value_fmt.format(i)).set(value)
-
-
-def _apply_farm_env(hda):
-    scheduler = hda.node(f"{FARM_TOPNET}/{FARM_SCHEDULER}")
-    studio_env, graph_only_env, job_info = _load_farm_env()
-
-    task_env = studio_env + _user_env(hda)
-    graph_env = task_env + graph_only_env
-
-    _fill_multiparm(scheduler, TASK_ENV_COUNT, TASK_ENV_NAME, TASK_ENV_VALUE, task_env)
-
-    job_kv = [(f"EnvironmentKeyValue{i}", f"{k}={v}") for i, (k, v) in enumerate(graph_env)]
-    job_kv += job_info
-    _fill_multiparm(scheduler, JOB_KV_COUNT, JOB_KV_KEY, JOB_KV_VALUE, job_kv)
-
-
-def _cleanup_pdgtemp(max_age_hours=PDGTEMP_MAX_AGE_HOURS):
-    # PDG laisse des dossiers derrière lui : on efface les anciens, jamais ceux d'un job en cours
-    root = hou.text.expandString("$HIP/pdgtemp")
-    if not os.path.isdir(root):
-        return
-    limit = time.time() - max_age_hours * 3600
-    for name in os.listdir(root):
-        folder = os.path.join(root, name)
-        try:
-            if os.path.isdir(folder) and os.path.getmtime(folder) < limit:
-                shutil.rmtree(folder, ignore_errors=True)
-        except OSError:
-            pass
-
-
-def on_farm_export(kwargs):
     hda = kwargs["node"]
+    deadline = _deadline()
     try:
-        _cleanup_pdgtemp()
+        deadline.cleanup_pdgtemp()
 
-        # Les chemins sont figés en local : la farm écrit exactement cette version
         update_path(hda, strict=True)
 
-        # La capture viewport demande une UI : on la fait ici, avant l'envoi
         path = _base_path(hda, "path")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         update_thumbnail(hda, get_core(), path)
 
-        # Les variables Deadline sont déjà posées par update_path (strict) ci-dessus
         hou.hipFile.save()
-        hda.node(f"{FARM_TOPNET}/{FARM_SCHEDULER}").parm("submitjob").pressButton()
+        hda.node(f"{deadline.FARM_TOPNET}/{deadline.FARM_SCHEDULER}").parm("submitjob").pressButton()
     except Exception as e:
         _report_error(hda, "Envoi farm", e)
         return
@@ -701,7 +819,13 @@ def on_farm_export(kwargs):
         hou.ui.displayMessage("Export envoyé sur Deadline.", title="Daisy Export")
 
 
-def farm_finalize(hda):
+def farm_finalize(hda: hou.Node) -> None:
+    #-----------------------------------------------------------------------#
+    # Finalize the export on the farm, once the job has written the files   #
+    #                                                                       #
+    # hda = Daisy Export node                                               #
+    #-----------------------------------------------------------------------#
+
     print(f"[farm_finalize] start {hda.path()} path={_base_path(hda, 'path')}")
     _finalize_export(hda, "path", "masterpath", thumbnail=False, master_info=True, farm=True)
     if has_proxy_input(hda):

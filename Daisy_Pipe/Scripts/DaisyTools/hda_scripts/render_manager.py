@@ -27,10 +27,10 @@
 #import modules
 import hou # type: ignore
 import json, re, os
-from typing import Any
+from typing import Any, Optional
 from Scripts.DaisyTools.core.core import get_core
 from Scripts.DaisyTools.core.get_entity_info import get_entity_info
-
+from Scripts.DaisyTools.hda_scripts.houdini_export import _deadline
 
 print("execute rename_shot.py\n\n")
 
@@ -440,3 +440,18 @@ def update_type(kwargs: dict[str, Any]) -> None:
 
     product_name_parm.set(new_path)
     product_type_parm.set(product_type)
+
+def on_create(hda: Optional[hou.Node] = None, strict: bool = False, **kwargs: Any) -> None:
+    #-----------------------------------------------------------------------#
+    # Set studio environment variable to deadline scheduler                 #
+    # Triggered when creating the node                                      #
+    #                                                                       #
+    #-----------------------------------------------------------------------#
+
+    hda = hda or kwargs.get("node") or hou.pwd()
+    try:
+        _deadline().apply_farm_env(hda)
+    except Exception as e:
+        print(f"[{hda.path()}] farm env: {e}")
+        if strict:
+            raise
