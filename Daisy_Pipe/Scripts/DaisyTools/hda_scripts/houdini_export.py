@@ -811,7 +811,7 @@ def on_farm_export(kwargs: dict[str, Any]) -> None:
         update_thumbnail(hda, get_core(), path)
 
         hou.hipFile.save()
-        hda.node(f"{deadline.FARM_TOPNET}/{deadline.FARM_SCHEDULER}").parm("submitjob").pressButton()
+        deadline.find_scheduler(hda).parm("submitjob").pressButton()
     except Exception as e:
         _report_error(hda, "Envoi farm", e)
         return

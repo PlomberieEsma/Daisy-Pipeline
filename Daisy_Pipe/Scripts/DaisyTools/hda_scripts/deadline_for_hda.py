@@ -121,15 +121,89 @@ def render_single_layer(kwargs: dict[str, Any]) -> None:
     layer_name = node.parm(f"deadline_layer_name{multiparm_index}").eval()
 
     create_render_folders(kwargs, layer_name)
+    _cook_layers(node, layer_name)
+
+def _layer_names(hda: hou.Node) -> list[str]:
+    #-----------------------------------------------------------------------#
+    # Names of all the layers of the HDA (Deadline tab multiparm)           #
+    #                                                                       #
+    # hda = Daisy Render Manager node                                       #
+    #-----------------------------------------------------------------------#
+    names = []
+    i = 1
+    while hda.parm(f"deadline_layer_name{i}") is not None:
+        names.append(hda.parm(f"deadline_layer_name{i}").eval())
+        i += 1
+    return names
+
+
+def generate_layer_items(item_holder: Any, top_node: hou.Node) -> None:
+    #-----------------------------------------------------------------------#
+    # Generate one work item per layer of this HDA (Python Processor)       #
+    # Bypassed render ROPs are skipped                                      #
+    #                                                                       #
+    # item_holder = item_holder of the python processor                     #
+    # top_node = the python processor node (hou.pwd())                      #
+    #-----------------------------------------------------------------------#
+    hda = top_node.parent()
+    while hda is not None and hda.parm("deadline_layer_name1") is None:
+        hda = hda.parent()
+    if hda is None:
+        raise RuntimeError(f"{top_node.path()} is not inside a Daisy Render Manager")
+
+    only_layer = hda.userData(ONLY_LAYER_KEY)  # set by "Render this layer"
+    for name in _layer_names(hda):
+        if only_layer and name != only_layer:
+            continue
+        rop = hou.node(f"/stage/{name}_RENDER")
+        if rop is None or rop.isBypassed():
+            continue
+        item = item_holder.addWorkItem()
+        item.setStringAttrib("rop_path", rop.path())
+        item.setStringAttrib("layer", name)
+        item.setIntAttrib("start", int(round(rop.parm("f1").eval())))
+        item.setIntAttrib("end", int(round(rop.parm("f2").eval())))
+
 
 def render_all_layers(kwargs: dict[str, Any]) -> None:
-    print(kwargs)
+    #-----------------------------------------------------------------------#
+    # Launch a render on Deadline for all the layers (cook the TOP graph)   #
+    #                                                                       #
+    # kwargs = dict taken from the callbgack of the HDA                     #
+    #-----------------------------------------------------------------------#
+    node = kwargs["node"]
+    for name in _layer_names(node):
+        create_render_folders(kwargs, name)
+    _cook_layers(node, None)
+
+
+def _cook_layers(hda: hou.Node, only_layer: str | None) -> None:
+    #-----------------------------------------------------------------------#
+    # Regenerate the work items and cook the TOP graph                      #
+    #                                                                       #
+    # hda = Daisy Render Manager node                                       #
+    # only_layer = layer name to render, None = all the layers              #
+    #-----------------------------------------------------------------------#
+    children = {c.name(): c for c in hda.allSubChildren()}
+    processor = children.get("pythonprocessor_layers")
+    out = children.get("waitforall_render")
+    if processor is None or out is None:
+        raise RuntimeError(f"pythonprocessor_layers / waitforall_render not found in {hda.path()}")
+
+    if only_layer:
+        hda.setUserData(ONLY_LAYER_KEY, only_layer)
+    else:
+        hda.destroyUserData(ONLY_LAYER_KEY, must_exist=False)
+
+    processor.dirtyAllWorkItems(True)  # regenerate with the new filter
+    out.cook(block=False)
 
 
 ##########################################################################################################################################
 #=========================================================== FARM / DEADLINE =============================================================
 ##########################################################################################################################################
 
+ONLY_LAYER_KEY = "daisy_only_layer"
 FARM_TOPNET = "topnet1"
 FARM_SCHEDULER = "deadlinescheduler1"
 
@@ -261,6 +335,26 @@ def _fill_multiparm(node: hou.Node, count_parm: str, key_fmt: str, value_fmt: st
         node.parm(value_fmt.format(i)).set(value)
 
 
+def find_scheduler(hda: hou.Node) -> hou.Node:
+    #-----------------------------------------------------------------------#
+    # Find the Deadline scheduler inside the HDA                            #
+    # Try the default path first, then search recursively                   #
+    #                                                                       #
+    # hda = HDA node                                                        #
+    #-----------------------------------------------------------------------#
+
+    scheduler = hda.node(f"{FARM_TOPNET}/{FARM_SCHEDULER}")
+    if scheduler is not None:
+        return scheduler
+    for child in hda.allSubChildren():
+        if "deadlinescheduler" in child.type().name().lower():
+            return child
+    raise RuntimeError(
+        f"no Deadline scheduler found in {hda.path()} "
+        f"(expected {FARM_TOPNET}/{FARM_SCHEDULER})"
+    )
+
+
 def apply_farm_env(hda: hou.Node) -> None:
     #-----------------------------------------------------------------------#
     # Set the environment variables and job info on the Deadline scheduler  #
@@ -268,7 +362,7 @@ def apply_farm_env(hda: hou.Node) -> None:
     # hda = Daisy Export node                                               #
     #-----------------------------------------------------------------------#
 
-    scheduler = hda.node(f"{FARM_TOPNET}/{FARM_SCHEDULER}")
+    scheduler = find_scheduler(hda)
     studio_env, graph_only_env, job_info = _load_farm_env()
 
     task_env = studio_env
