@@ -179,6 +179,18 @@ def create_layer(kwargs: dict[str, Any]) -> None:
     null_layer1.setInput(0, restructure_scene_node1)
     null_layer1.setColor(box_render_color)
 
+    render_rop1 = lopnet.createNode("usdrender_rop")
+    render_rop1.setName(f"{layer_name}_RENDER")
+    render_rop1.setInput(0, null_layer1)
+    render_rop1.parm("trange").set(1)# Render Specific Frame Range
+    render_rop1.parm("f1").setExpression(f"ch(\"../{node.name()}/start_end_inc{multiparm_index}x\")")# start frame
+    render_rop1.parm("f2").setExpression(f"ch(\"../{node.name()}/start_end_inc{multiparm_index}y\")")# end frame
+    render_rop1.parm("f3").setExpression(f"ch(\"../{node.name()}/start_end_inc{multiparm_index}z\")")# increment
+    render_rop1.parm("renderer").set("HdPrmanLoaderRendererPlugin")# RenderMan RIS -> "HdPrmanLoaderRendererPlugin" for XPU
+    render_rop1.parm("rendersettings").set(f"/{seq_and_sht_name}/Render/rendersettings")
+    render_rop1.parm("husk_instantshutter").set(1)# disable motion blur
+    render_rop1.parm("dosnapshot").set(0)# snapshot intervall
+
     #-------------------------------- rearange nodes ---------------------------------#
     rendersettings_in_scene = hou.lopNodeTypeCategory().nodeTypes()["rendermanrendersettings"].instances()
     x_offset = (len(rendersettings_in_scene)-1)*3
@@ -187,14 +199,15 @@ def create_layer(kwargs: dict[str, Any]) -> None:
     configure_prim_node1.move([rendersettings_node1.position()[0],rendersettings_node1.position()[1]-1])
     restructure_scene_node1.move([rendersettings_node1.position()[0],rendersettings_node1.position()[1]-2])
     null_layer1.move([rendersettings_node1.position()[0],rendersettings_node1.position()[1]-3])
+    render_rop1.move([rendersettings_node1.position()[0],rendersettings_node1.position()[1]-4])
 
     box_render.addItem(rendersettings_node1)
     box_render.addItem(configure_prim_node1)
     box_render.addItem(restructure_scene_node1)
     box_render.addItem(null_layer1)
-    box_render.fitAroundContents()
+    box_render.addItem(render_rop1)
 
-    # create usd render in the ROP of the HDA
+    box_render.fitAroundContents()
 
 def delete_layer(kwargs: dict[str, Any]) -> None:
     #-------------------------------------------------------------------------------#
