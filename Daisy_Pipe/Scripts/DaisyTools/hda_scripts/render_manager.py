@@ -258,7 +258,9 @@ def delete_layer(kwargs: dict[str, Any]) -> None:
             configure_prim_node = hou.node(f"/stage/{layer_name}_config")
             restructure_scene_node = hou.node(f"/stage/{layer_name}_reparent")
             null_layer = hou.node(f"/stage/{layer_name}_OUT")
+            render_rop = hou.node(f"/stage/{layer_name}_RENDER")
 
+            render_rop.destroy()
             null_layer.destroy()
             restructure_scene_node.destroy()
             configure_prim_node.destroy()
@@ -300,7 +302,9 @@ def delete_layer(kwargs: dict[str, Any]) -> None:
                 configure_prim_node = hou.node(f"/stage/{layer_name_node}_config")
                 restructure_scene_node = hou.node(f"/stage/{layer_name_node}_reparent")
                 null_layer = hou.node(f"/stage/{layer_name_node}_OUT")
+                render_rop = hou.node(f"/stage/{layer_name_node}_RENDER")
 
+                render_rop.destroy()
                 null_layer.destroy()
                 restructure_scene_node.destroy()
                 configure_prim_node.destroy()
@@ -371,6 +375,9 @@ def update_layer_name(kwargs: dict[str, Any]) -> None:
 
         null_layer1 = hou.node(f"/stage/{layer_old_name}_OUT")
         null_layer1.setName(f"{new_name}_OUT")
+
+        render_rop1 = hou.node(f"/stage/{layer_old_name}_RENDER")
+        render_rop1.setName(f"{new_name}_RENDER")
     except AttributeError:
         pass
 
