@@ -380,7 +380,6 @@ JOB_KV_KEY = "deadline_jobfilekey{}"
 JOB_KV_VALUE = "deadline_jobfilevalue{}"
 MULTIPARM_START = 1
 CMD_INHERIT_ENV = "deadline_cmdinheritlocalenv"
-BATCH_NAME_PARM = "deadline_jobbatchname"
 SECONDARY_POOL_PARM ="deadline_secondary_jobpool"  # parm of the Daisy Export / Render Manager HDAs
 CHUNK_PARM = "framesperbatch"  # "Frames per task" parm of the HDA (Deadline ChunkSize)
 DEFAULT_CHUNK = 5
@@ -539,12 +538,6 @@ def apply_farm_env(hda: hou.Node) -> None:
     inherit_parm = hda.parm(CMD_INHERIT_ENV) or scheduler.parm(CMD_INHERIT_ENV)
     if inherit_parm is not None:
         inherit_parm.set(1)
-
-    # same batch name as the Render Manager jobs (scene name)
-    # set() follows the channel reference to the HDA parm if there is one
-    batch_parm = scheduler.parm(BATCH_NAME_PARM)
-    if batch_parm is not None:
-        batch_parm.set(_batch_name())
 
     task_env = studio_env
     graph_env = task_env + graph_only_env
