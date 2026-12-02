@@ -162,7 +162,7 @@ def reference_rig_scenes(core, info, shot_group, layout=None, ask=False):
         entity = {"type": "asset", "asset_path": item["asset_path"], "asset": item["name"]}
         scene = get_latest_scene(core, entity, RIG_DEPARTMENT, rig_task)
         if not scene:
-            cmds.warning("Aucune scène %s/%s pour %s" % (RIG_DEPARTMENT, rig_task, item["name"]))
+            cmds.warning("No %s/%s scene for %s" % (RIG_DEPARTMENT, rig_task, item["name"]))
             missing.append(item["name"])
             continue
 

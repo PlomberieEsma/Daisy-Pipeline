@@ -39,8 +39,8 @@ def get_entity_info():
     entityType = data.get("type", "")
 
     if entityType not in ("asset", "shot"):
-        core.popup("La scène n'est pas dans une entité Prism.", title="Export USD", severity="error")
-        print("La scène n'est pas dans une entité Prism.")
+        core.popup("The scene is not in a Prism entity.", title="Export USD", severity="error")
+        print("The scene is not in a Prism entity.")
         return None
 
     if entityType == "asset":

@@ -44,12 +44,12 @@ def get_daisy_cam_path(core):
 
     plugin = core.getPlugin("Daisy_Pipe")
     if not plugin:
-        cmds.warning("Plugin Prism 'Daisy_Pipe' introuvable")
+        cmds.warning("Prism plugin 'Daisy_Pipe' not found")
         return None
 
     cam_path = os.path.join(plugin.pluginDirectory, *DAISY_CAM_PATH)
     if not os.path.isfile(cam_path):
-        cmds.warning("DaisyCam introuvable : %s" % cam_path)
+        cmds.warning("DaisyCam not found: %s" % cam_path)
         return None
 
     return cam_path.replace("\\", "/")
@@ -101,7 +101,7 @@ def import_daisy_cam(core, sequence, shot, reference=False):
             namespace=":",
             returnNewNodes=True,
         )
-        cmds.warning("Caméra référencée : les nodes ne peuvent pas être renommés")
+        cmds.warning("Referenced camera: the nodes cannot be renamed")
     else:
         new_nodes = cmds.file(
             cam_path,
@@ -314,7 +314,7 @@ def create_camera_sequence(cam_shots, sequence):
     for shot, cam_transform, cam_range in sorted(cam_shots, key=lambda s: s[2][0] if s[2] else 0):
         node_name = "%s_%s" % (sequence, shot)
         if not cam_range:
-            cmds.warning("Pas de frame range pour %s_%s : pas de shot dans le Camera Sequencer" % (sequence, shot))
+            cmds.warning("No frame range for %s_%s: no shot in the Camera Sequencer" % (sequence, shot))
             continue
         start, end = float(cam_range[0]), float(cam_range[1])
         node = cmds.shot(node_name, shotName=shot, currentCamera=cam_transform)
@@ -328,7 +328,7 @@ def create_camera_sequence(cam_shots, sequence):
         start = min(cmds.shot(s, query=True, startTime=True) for s in shots)
         end = max(cmds.shot(s, query=True, endTime=True) for s in shots)
         set_playback_range([start, end])
-        print("Camera Sequencer : %d shot(s) de %s à %s" % (len(shots), start, end))
+        print("Camera Sequencer: %d shot(s) from %s to %s" % (len(shots), start, end))
         start_camera_switch(shots)
     return shots
 
@@ -416,7 +416,7 @@ def start_camera_switch(shots):
 
     job = cmds.scriptJob(event=["timeChanged", switch_to_shot_camera], killWithScene=True)
     switch_to_shot_camera()
-    print("Changement de caméra automatique actif (scriptJob %d)" % job)
+    print("Automatic camera switching active (scriptJob %d)" % job)
     return job
 
 
@@ -441,7 +441,7 @@ def get_usd_camera(stage_shape, camera_name):
     stage = mayaUsd.ufe.getStage(cmds.ls(stage_shape, long=True)[0])
     camera = next((p for p in stage.Traverse() if p.IsA(UsdGeom.Camera) and p.GetName() == camera_name), None)
     if camera is None:
-        cmds.warning("Caméra %s introuvable dans le stage %s" % (camera_name, stage_shape))
+        cmds.warning("Camera %s not found in stage %s" % (camera_name, stage_shape))
     return camera
 
 
@@ -473,8 +473,8 @@ def get_usd_camera_shots(stage_shape, sequence):
             ignored.append(name)
 
     if ignored:
-        cmds.warning("Caméra(s) USD ignorée(s), nom différent de %sshX%s : %s" % (prefix, suffix, ", ".join(ignored)))
-    print("%d caméra(s) de shot trouvée(s) dans %s" % (len(shots), stage_shape))
+        cmds.warning("USD camera(s) skipped, name does not match %sshX%s: %s" % (prefix, suffix, ", ".join(ignored)))
+    print("%d shot camera(s) found in %s" % (len(shots), stage_shape))
     return sorted(shots)
 
 
@@ -518,7 +518,7 @@ def get_usd_camera_ranges(stage_shape, sequence, shots):
         camera = get_usd_camera(stage_shape, USD_CAM_NAME.format(sequence=sequence, shot=shot))
         start = get_camera_first_frame(camera) if camera else None
         if start is None:
-            cmds.warning("Pas de clé sur la caméra de %s_%s : range introuvable" % (sequence, shot))
+            cmds.warning("No key on the %s_%s camera: range not found" % (sequence, shot))
             continue
         starts[shot] = start
 
@@ -732,7 +732,7 @@ def get_cam_ctrl(cam_transform, suffix, sequence, shot):
     suffix = suffix.format(sequence=sequence, shot=shot)
     ctrls = [n for n in nodes if n.endswith(suffix)]
     if not ctrls:
-        cmds.warning("Contrôleur %s introuvable sous %s" % (suffix, root))
+        cmds.warning("Controller %s not found under %s" % (suffix, root))
         return None
     return ctrls[0]
 
@@ -893,12 +893,12 @@ def match_daisy_cam_to_usd(cam_transform, stage_shape, sequence, shot, shot_rang
         # Without a frame range, stay in the master time over the whole stage duration
         stage = camera.GetStage()
         shot_range = master_range = [int(stage.GetStartTimeCode()), int(stage.GetEndTimeCode())]
-        cmds.warning("Pas de frame range : DaisyCam calée sur le temps du master %s" % shot_range)
+        cmds.warning("No frame range: DaisyCam aligned on the master time %s" % shot_range)
 
     time_offset = master_range[0] - shot_range[0]
     if not is_camera_animated(camera):
         match_frame(cam_transform, ctrls, stage_shape, camera, master_range[0])
-        print("DaisyCam placée sur %s" % camera_name)
+        print("DaisyCam placed on %s" % camera_name)
         return ctrls[0]
 
     # Animated camera: keys on the Houdini key frames, otherwise on every frame of the shot
@@ -909,7 +909,7 @@ def match_daisy_cam_to_usd(cam_transform, stage_shape, sequence, shot, shot_rang
     if len(frames) <= 1:
         # No movement on this shot: the camera is static
         match_frame(cam_transform, ctrls, stage_shape, camera, (frames[0] if frames else shot_range[0]) + time_offset)
-        print("DaisyCam placée sur %s (fixe sur le shot)" % camera_name)
+        print("DaisyCam placed on %s (static for the shot)" % camera_name)
         return ctrls[0]
 
     cmds.refresh(suspend=True)
@@ -923,5 +923,5 @@ def match_daisy_cam_to_usd(cam_transform, stage_shape, sequence, shot, shot_rang
         cmds.currentTime(shot_range[0])
         cmds.refresh(suspend=False)
 
-    print("DaisyCam animée sur %s (%d clés)" % (camera_name, len(frames)))
+    print("DaisyCam animated on %s (%d keys)" % (camera_name, len(frames)))
     return ctrls[0]

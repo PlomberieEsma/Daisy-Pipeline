@@ -184,10 +184,10 @@ def get_rigs_to_export(core, nodes=None):
         asset, purpose = get_rig_asset(core, rig)
         geo = find_geo_group(rig, asset)
         if geo is None:
-            cmds.warning("Pas de groupe %s%s dans %s : rig non exporté" % (asset, GEO_GROUP_SUFFIX, rig))
+            cmds.warning("No %s%s group in %s: rig not exported" % (asset, GEO_GROUP_SUFFIX, rig))
             continue
         if asset in assets:
-            cmds.warning("%s est présent plusieurs fois dans %s : seul le premier est exporté" % (asset, scene_group))
+            cmds.warning("%s appears several times in %s: only the first one is exported" % (asset, scene_group))
             continue
 
         assets.add(asset)
@@ -248,7 +248,7 @@ def get_cameras_to_export(nodes=None):
 
         shape = find_camera_shape(rig)
         if shape is None:
-            cmds.warning("Pas de caméra %s dans %s : caméra non exportée" % (CAM_SHAPE_SUFFIX, rig))
+            cmds.warning("No %s camera in %s: camera not exported" % (CAM_SHAPE_SUFFIX, rig))
             continue
         cameras.append({"rig": rig, "shape": shape})
 
@@ -350,7 +350,7 @@ def get_layout(core, entity):
         framerange = FramerangeFile()
         offset = framerange.get_master_range(entity["sequence"], entity["shot"])[0] - framerange.get_shot_range(entity["sequence"], entity["shot"])[0]
     except Exception as e:
-        print("Frame range introuvable pour %s_%s, pas de décalage de temps (%s)" % (entity["sequence"], entity["shot"], e))
+        print("Frame range not found for %s_%s, no time offset (%s)" % (entity["sequence"], entity["shot"], e))
         offset = 0
     return path, offset, False
 
@@ -399,7 +399,7 @@ def find_layout_geo_path(layout_stage, layout_root, asset, purpose):
     root = Sdf.Path("/" + layout_root) if layout_root else None
     asset_prim = layout_stage.GetPrimAtPath(root.AppendPath("%s/%s" % (SCENE_GROUP_NAME, asset))) if layout_stage and root else None
     if not asset_prim:
-        cmds.warning("%s introuvable dans le layout : l'anim est écrite sous %s" % (asset, default))
+        cmds.warning("%s not found in the layout: the anim is written under %s" % (asset, default))
         return default
 
     # <asset>_geo of every purpose published for this asset
@@ -414,9 +414,9 @@ def find_layout_geo_path(layout_stage, layout_root, asset, purpose):
         # The rig deforms a geo that the layout does not have: the other purpose is better than nothing
         path = next(iter(sorted(geos.values())), None)
         if path is None:
-            cmds.warning("Pas de %s sous %s dans le layout : l'anim est écrite sous %s" % (geo_name, asset_prim.GetPath(), default))
+            cmds.warning("No %s under %s in the layout: the anim is written under %s" % (geo_name, asset_prim.GetPath(), default))
             return default
-        cmds.warning("Pas de geo %s pour %s dans le layout : l'anim est écrite sur %s" % (purpose, asset, path))
+        cmds.warning("No %s geo for %s in the layout: the anim is written on %s" % (purpose, asset, path))
 
     return str(path.MakeRelativePath(root))
 
@@ -600,8 +600,8 @@ def write_shot_anim_usd(core, entity, file_path, frame_range=None, overrides=Non
     cameras = get_cameras_to_export(nodes)
     if not rigs and not cameras:
         raise RuntimeError(
-            "Rien à exporter : pas de rig sous |<shot>|%s ni de DaisyCam sous |<shot>|%s.\n"
-            "Lance le Daisy import avant l'export." % (SCENE_GROUP_NAME, CAM_GROUP_NAME)
+            "Nothing to export: no rig under |<shot>|%s and no DaisyCam under |<shot>|%s.\n"
+            "Run Daisy import before exporting." % (SCENE_GROUP_NAME, CAM_GROUP_NAME)
         )
 
     layout_path, time_offset, is_shot_layout = get_layout(core, entity)
@@ -609,7 +609,7 @@ def write_shot_anim_usd(core, entity, file_path, frame_range=None, overrides=Non
         layout_stage = Usd.Stage.Open(layout_path)
         layout_root = layout_stage.GetDefaultPrim().GetName() if layout_stage.GetDefaultPrim() else None
     else:
-        cmds.warning("Pas de layout publié pour %s : l'anim est exportée sans compenser l'assembly" % entity)
+        cmds.warning("No published layout for %s: the anim is exported without compensating the assembly" % entity)
         layout_stage, layout_root = None, None
     shot_prim = shot_prim or get_shot_prim_name(entity, layout_root, is_shot_layout)
 
@@ -635,7 +635,7 @@ def write_shot_anim_usd(core, entity, file_path, frame_range=None, overrides=Non
         geo_name = asset + GEO_GROUP_SUFFIX
         src_path = Sdf.Path("/" + geo_name)
         if not tmp_stage.GetPrimAtPath(src_path):
-            cmds.warning("%s absent de l'export Maya : %s ignoré" % (src_path, asset))
+            cmds.warning("%s missing from the Maya export: %s skipped" % (src_path, asset))
             continue
 
         # Path of the static geo in the assembly
@@ -672,14 +672,14 @@ def write_shot_anim_usd(core, entity, file_path, frame_range=None, overrides=Non
             local = maya_matrix * unit * parent_matrix.GetInverse()
             op.Set(local, Usd.TimeCode(frame) if frame_range else Usd.TimeCode.Default())
 
-        print("Anim exportée : %s -> %s" % (rig["geo"], dst_path))
+        print("Anim exported: %s -> %s" % (rig["geo"], dst_path))
 
     for camera in cameras:
         # The camera keeps the path of the layout camera: same rig hierarchy
         dst_path = get_camera_prim_path(camera["shape"], shot_prim)
         layout_parent = get_camera_prim_path(camera["shape"], layout_root).GetParentPath() if layout_root else None
         write_camera_anim(stage, layer, camera, dst_path, layout_parent, layout_stage, frames, frame_range, time_offset)
-        print("Caméra exportée : %s -> %s" % (camera["shape"], dst_path))
+        print("Camera exported: %s -> %s" % (camera["shape"], dst_path))
 
     layer.defaultPrim = shot_prim
     if frame_range:

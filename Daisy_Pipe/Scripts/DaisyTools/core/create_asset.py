@@ -1423,7 +1423,7 @@ def nodes_create_asset(tasks: list[str], asset_name: str):
     # export the master USD file
     print("\n\n\nVeuillez patienter ...")
     nodes_list["usd_rop1"].parm("execute").pressButton()
-    print("Fin du processus")
+    print("Process finished")
 
     os.makedirs(f"{path}/Scenefiles/USD/usd", exist_ok=True)
     hou.hipFile.save(f"{path}/Scenefiles/USD/usd/{asset_name}_create_USD_master.hip")

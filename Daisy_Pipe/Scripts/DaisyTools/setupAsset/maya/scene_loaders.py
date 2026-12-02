@@ -89,7 +89,7 @@ def reload_usd_stage(stage_shape, path):
     if stage:
         stage.Reload()
     load_stage_payloads(stage_shape)
-    print("Stage rechargé : %s -> %s" % (stage_shape, path))
+    print("Stage reloaded: %s -> %s" % (stage_shape, path))
     return stage_shape
 
 
@@ -161,7 +161,7 @@ def load_stage_payloads(stage_shape):
     collection = get_loaded_prim_collection(stage)
     if collection is None or collection.GetIncludeRootAttr().Get():
         stage.Load(Sdf.Path.absoluteRootPath)
-        print("Pas de collection %s : tout le stage est chargé" % LOADED_PRIM_COLLECTION)
+        print("No %s collection: the whole stage is loaded" % LOADED_PRIM_COLLECTION)
         return [Sdf.Path.absoluteRootPath]
 
     # The targets are used as they are: the prims under an unloaded payload
@@ -172,7 +172,7 @@ def load_stage_payloads(stage_shape):
     for path in collection.GetExcludesRel().GetTargets():
         stage.Unload(path)
 
-    print("%d prim(s) chargée(s) depuis la collection %s" % (len(paths), collection.GetPath()))
+    print("%d prim(s) loaded from collection %s" % (len(paths), collection.GetPath()))
     return paths
 
 
@@ -191,11 +191,11 @@ def import_maya_scene(path, namespace=":"):
     #-------------------------------------------------------------------#
 
     if not path or not os.path.exists(path):
-        cmds.warning("Scène introuvable : %s" % path)
+        cmds.warning("Scene not found: %s" % path)
         return None
 
     if not path.lower().endswith(MAYA_EXTENSIONS):
-        cmds.warning("La scène source n'est pas un fichier Maya : %s" % path)
+        cmds.warning("The source scene is not a Maya file: %s" % path)
         return None
 
     path = path.replace("\\", "/")
@@ -210,7 +210,7 @@ def import_maya_scene(path, namespace=":"):
         preserveReferences=True,
         returnNewNodes=True,
     )
-    print("Importé : %s (%d nodes)" % (path, len(nodes or [])))
+    print("Imported: %s (%d nodes)" % (path, len(nodes or [])))
     return nodes
 
 
@@ -225,14 +225,14 @@ def reference_maya_scene(path, namespace=":"):
     #---------------------------------------------------------------------#
 
     if not path or not os.path.exists(path):
-        cmds.warning("Scène introuvable : %s" % path)
+        cmds.warning("Scene not found: %s" % path)
         return None
 
     if not path.lower().endswith(MAYA_EXTENSIONS):
-        cmds.warning("La scène n'est pas un fichier Maya : %s" % path)
+        cmds.warning("The scene is not a Maya file: %s" % path)
         return None
 
     path = path.replace("\\", "/")
     nodes = cmds.file(path, reference=True, namespace=namespace, returnNewNodes=True)
-    print("Référencé : %s (%d nodes)" % (path, len(nodes or [])))
+    print("Referenced: %s (%d nodes)" % (path, len(nodes or [])))
     return nodes

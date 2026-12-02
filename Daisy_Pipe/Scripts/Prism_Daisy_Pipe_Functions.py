@@ -228,7 +228,7 @@ class Prism_Daisy_Pipe_Functions(object):
                     break
 
             if varTaskName is None:
-                self.core.popup("Impossible de trouver un nom de variante disponible pour %s" % taskName)
+                self.core.popup("Could not find an available variant name for %s" % taskName)
                 return
         
         path = self.core.entities.createCategory(entity, department, varTaskName)
@@ -407,7 +407,7 @@ class Prism_Daisy_Pipe_Functions(object):
         # Maya saves the shelf in the Prism shelf file on exit: never add our button to a shelf
         # without the Prism buttons, otherwise the file would only keep our button
         if not any(label.startswith(PRISM_BUTTON_PREFIX) for _, label in get_buttons()):
-            cmds.warning("Shelf %s sans les boutons Prism : bouton %s non ajouté" % (PRISM_SHELF, DAISY_IMPORT_LABEL))
+            cmds.warning("Shelf %s has no Prism buttons: %s button not added" % (PRISM_SHELF, DAISY_IMPORT_LABEL))
             return
 
         # Maya saves the shelf on exit (with our button): recreate it to keep it up to date
@@ -420,7 +420,7 @@ class Prism_Daisy_Pipe_Functions(object):
         cmds.shelfButton(
             parent=PRISM_SHELF,
             label=DAISY_IMPORT_LABEL,
-            annotation="Daisy import : prépare la scène selon le département (layout, DaisyCam, rig...)",
+            annotation="Daisy import: prepares the scene for the department (layout, DaisyCam, rig...)",
             image=iconPath,
             image1=iconPath,
             style="iconOnly",

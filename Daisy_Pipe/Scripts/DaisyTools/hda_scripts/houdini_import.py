@@ -20,13 +20,13 @@ def openui():
         asset_list = asset_browser.onAssetBrowserTriggered(entity, task)
 
         if not asset_list:
-            core.popup("Aucun asset sélectionné, annulation.", severity="warning")
+            core.popup("No asset selected, cancelling.", severity="warning")
             return None
 
         if len(asset_list) == 1:
             return asset_list
 
-        core.popup("Plus d'un asset sélectionné, choisis-en un seul.", severity="warning")
+        core.popup("More than one asset selected, pick only one.", severity="warning")
 
 
 def build_entity(item):
@@ -40,7 +40,7 @@ def choose_product(entity, label):
     names = sorted({p.get("product") for p in products if p.get("product")})
 
     if not names:
-        core.popup("Aucun produit exporté pour %s." % label, severity="warning")
+        core.popup("No exported product for %s." % label, severity="warning")
         return None
 
     if len(names) == 1:
@@ -49,8 +49,8 @@ def choose_product(entity, label):
     choice = hou.ui.selectFromList(
         names,
         exclusive=True,
-        title="Choix du produit",
-        message="Produits disponibles pour %s" % label,
+        title="Choose a product",
+        message="Available products for %s" % label,
     )
     return names[choice[0]] if choice else None
 
@@ -65,7 +65,7 @@ def set_import_path(hda, asset, **kwargs):
 
     path = core.products.getLatestVersionpathFromProduct(product, entity=entity)
     if not path:
-        core.popup("Aucune version trouvée pour %s / %s." % (asset["name"], product), severity="warning")
+        core.popup("No version found for %s / %s." % (asset["name"], product), severity="warning")
         return
 
     try:
@@ -88,7 +88,7 @@ def import_layout_under(hda, entity):
 
     path, time_offset, is_shot_layout = get_layout(core, entity)
     if not path:
-        core.popup("Aucun layout publié pour ce plan : l'overlay Maya n'a rien sur quoi se poser.", severity="warning")
+        core.popup("No published layout for this shot: the Maya overlay has nothing to sit on.", severity="warning")
         return None
 
     parent = hda.parent()
@@ -103,7 +103,7 @@ def import_layout_under(hda, entity):
 
     hda.setInput(0, layout)
     layout.moveToGoodPosition()
-    print(f"[{hda.path()}] layout chargé sous l'import Maya : {path}")
+    print(f"[{hda.path()}] layout loaded under the Maya import: {path}")
     return layout
 
 

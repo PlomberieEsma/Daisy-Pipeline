@@ -136,10 +136,10 @@ def _notify_sent(jobs: list[tuple[str, str]]) -> None:
     # jobs = list of (layer name, Deadline job id)                          #
     #-----------------------------------------------------------------------#
     if not jobs:
-        message = "Aucun layer envoyé (ROP <layer>_RENDER introuvable ou bypassé)."
+        message = "No layer submitted (<layer>_RENDER ROP not found or bypassed)."
     else:
         lines = "\n".join(f"  {name}  ({job_id})" for name, job_id in jobs)
-        message = f"Envoyé sur Deadline :\n{lines}"
+        message = f"Submitted to Deadline:\n{lines}"
     print(message)
     if hou.isUIAvailable():
         hou.ui.displayMessage(message, title="Daisy Render Manager")

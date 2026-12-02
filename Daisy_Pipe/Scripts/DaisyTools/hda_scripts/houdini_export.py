@@ -420,7 +420,7 @@ def save_master(hda: Optional[hou.Node] = None, file_parm: str = "path", master_
     master_path = _master_path(hda, master_parm)
 
     if not file_path or not master_path:
-        raise hou.NodeError(f"Chemins manquants : {file_parm}='{file_path}' {master_parm}='{master_path}'")
+        raise hou.NodeError(f"Missing paths: {file_parm}='{file_path}' {master_parm}='{master_path}'")
 
     default_prim = hda.parm("defaultprim").eval().lstrip("/")
     frame_range = _get_frame_range(hda)
@@ -439,9 +439,9 @@ def save_master(hda: Optional[hou.Node] = None, file_parm: str = "path", master_
     _reload_layers([master_path])
 
     if not os.path.isfile(master_path):
-        raise hou.NodeError(f"Master non écrit : '{master_path}'")
+        raise hou.NodeError(f"Master not written: '{master_path}'")
 
-    print(f"[{hda.path()}] master mis à jour : {master_path}")
+    print(f"[{hda.path()}] master updated: {master_path}")
     return result
 
 
@@ -531,7 +531,7 @@ def write_camera_keyframes(file_path: str, keyframes: dict[str, list[int]]) -> N
     _reload_layers([file_path])
     layer = Sdf.Layer.FindOrOpen(file_path)
     if not layer:
-        print(f"write_camera_keyframes: layer introuvable {file_path}")
+        print(f"write_camera_keyframes: layer not found {file_path}")
         return
 
     def visit(path: Sdf.Path) -> None:
@@ -567,7 +567,7 @@ def update_thumbnail(hda: hou.Node, core: Any, path: str) -> None:
 
     preview = core.products.generateProductPreview()
     if not preview:
-        print(f"[{hda.path()}] update_thumbnail: aucune preview générée")
+        print(f"[{hda.path()}] update_thumbnail: no preview generated")
         return
 
     core.products.setProductPreview(os.path.dirname(path), preview)
@@ -576,7 +576,7 @@ def update_thumbnail(hda: hou.Node, core: Any, path: str) -> None:
     if scene:
         scene_preview = os.path.splitext(scene)[0] + "preview.jpg"
         if not preview.save(scene_preview, "JPG"):
-            print(f"[{hda.path()}] update_thumbnail: échec d'écriture {scene_preview}")
+            print(f"[{hda.path()}] update_thumbnail: failed to write {scene_preview}")
 
 
 # ---------- Post-export ----------
@@ -613,11 +613,11 @@ def _check_written(hda: hou.Node, file_parm: str) -> None:
     if is_file_per_frame(hda):
         missing = [p for p in _frame_paths(hda, file_parm) if not _wait_for_file(p, timeout=10)]
         if missing:
-            raise hou.NodeError(f"{len(missing)} frame(s) manquante(s), ex : '{missing[0]}'")
+            raise hou.NodeError(f"{len(missing)} missing frame(s), e.g. '{missing[0]}'")
     else:
         path = hda.parm(file_parm).eval()
         if not path or not _wait_for_file(path):
-            raise hou.NodeError(f"Fichier exporté introuvable : '{path}'")
+            raise hou.NodeError(f"Exported file not found: '{path}'")
 
 
 def _finalize_export(hda: hou.Node, file_parm: str, master_parm: str, thumbnail: bool = True, master_info: bool = True, farm: bool = False) -> None:
@@ -660,7 +660,7 @@ def _finalize_export(hda: hou.Node, file_parm: str, master_parm: str, thumbnail:
     info_path = core.products.getVersionInfoPathFromProductFilepath(path)
     print(f"[finalize] versionInfo -> {info_path}")
     core.saveVersionInfo(filepath=info_path, details=details)
-    print(f"[finalize] versionInfo écrit : {os.path.isfile(info_path)}")
+    print(f"[finalize] versionInfo written: {os.path.isfile(info_path)}")
 
     if thumbnail and not farm:
         update_thumbnail(hda, core, path)
@@ -756,7 +756,7 @@ def on_export(kwargs: dict[str, Any]) -> None:
     export_proxy = has_proxy_input(hda)
 
     try:
-        wait = core.waitPopup(core, "Mise à jour des chemins...", title="Daisy Export")
+        wait = core.waitPopup(core, "Updating paths...", title="Daisy Export")
         with wait:
             update_path(hda, strict=True)
 
@@ -764,7 +764,7 @@ def on_export(kwargs: dict[str, Any]) -> None:
             _render_rop(hda.node("usd_rop1"))
 
             if export_proxy:
-                _set_wait_text(wait, "Export du proxy en cours...")
+                _set_wait_text(wait, "Exporting proxy...")
                 _render_rop(hda.node("usd_rop2"))
     except Exception as e:
         _report_error(hda, "Export", e)
@@ -816,7 +816,7 @@ def on_farm_export(kwargs: dict[str, Any]) -> None:
         _report_error(hda, "Envoi farm", e)
         return
     if hou.isUIAvailable():
-        hou.ui.displayMessage("Export envoyé sur Deadline.", title="Daisy Export")
+        hou.ui.displayMessage("Export submitted to Deadline.", title="Daisy Export")
 
 
 def farm_finalize(hda: hou.Node) -> None:
