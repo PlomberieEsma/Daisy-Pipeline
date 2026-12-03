@@ -62,7 +62,7 @@ class SelectedAssetsList(QTreeWidget):
         try:
             self.parentDlg.onAssetsDropped()
         except Exception as e:
-            self.parentDlg.core.popup("Erreur drop: %s" % e)
+            self.parentDlg.core.popup("Drop error: %s" % e)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Delete:
@@ -117,7 +117,7 @@ class AssetBrowserUI(object):
             if os.path.isfile(iconPath):
                 self.assetBrowserDlg.setWindowIcon(QIcon(iconPath))
             else:
-                self.core.popup("Icône introuvable: %s" % iconPath)
+                self.core.popup("Icon not found: %s" % iconPath)
 
             mainLayout = QVBoxLayout(self.assetBrowserDlg)
 
@@ -231,7 +231,7 @@ class AssetBrowserUI(object):
             return self.toImportAsset if result == QDialog.Accepted else []
 
         except Exception as e:
-            self.core.popup("Erreur AssetBrowser: %s" % e)
+            self.core.popup("AssetBrowser error: %s" % e)
             return []
 
     def getEntityKey(self, entity):

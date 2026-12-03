@@ -20,29 +20,27 @@ def openui():
         asset_list = asset_browser.onAssetBrowserTriggered(entity, task)
 
         if not asset_list:
-            core.popup("Aucun asset sélectionné, annulation.", severity="warning")
+            core.popup("No asset selected, cancelling.", severity="warning")
             return None
 
         if len(asset_list) == 1:
             return asset_list
 
-        core.popup("Plus d'un asset sélectionné, choisis-en un seul.", severity="warning")
+        core.popup("More than one asset selected, pick only one.", severity="warning")
 
 
 def build_entity(item):
-    # Reconstruit une entité Prism à partir du dict renvoyé par l'Asset Browser
     if item.get("type") == "shot":
         return {"type": "shot", "sequence": item["sequence"], "shot": item["shot"]}
     return {"type": "asset", "asset_path": item["asset_path"], "asset": item["name"]}
 
 
 def choose_product(entity, label):
-    # Liste les produits exportés de l'entité, choix auto si un seul
     products = core.products.getProductsFromEntity(entity) or []
     names = sorted({p.get("product") for p in products if p.get("product")})
 
     if not names:
-        core.popup("Aucun produit exporté pour %s." % label, severity="warning")
+        core.popup("No exported product for %s." % label, severity="warning")
         return None
 
     if len(names) == 1:
@@ -51,8 +49,8 @@ def choose_product(entity, label):
     choice = hou.ui.selectFromList(
         names,
         exclusive=True,
-        title="Choix du produit",
-        message="Produits disponibles pour %s" % label,
+        title="Choose a product",
+        message="Available products for %s" % label,
     )
     return names[choice[0]] if choice else None
 
@@ -67,7 +65,7 @@ def set_import_path(hda, asset, **kwargs):
 
     path = core.products.getLatestVersionpathFromProduct(product, entity=entity)
     if not path:
-        core.popup("Aucune version trouvée pour %s / %s." % (asset["name"], product), severity="warning")
+        core.popup("No version found for %s / %s." % (asset["name"], product), severity="warning")
         return
 
     try:
@@ -81,20 +79,16 @@ def set_import_path(hda, asset, **kwargs):
 
 
 def is_maya_product(path):
-    # Vrai si le produit a été publié depuis Maya : son USD est un overlay du
-    # layout (voir saveas/exportShotAnim.py), pas un stage autonome
     scene = get_source_scene(core, str(path)) or ""
     return scene.lower().endswith(MAYA_EXTENSIONS)
 
 
 def import_layout_under(hda, entity):
-    # Charge sous le node le layout sur lequel l'anim Maya a été exportée, pour que
-    # l'overlay se pose dessus : géo et caméras en place, kinds hérités de l'assembly
     from Scripts.DaisyTools.saveas.exportShotAnim import get_layout
 
     path, time_offset, is_shot_layout = get_layout(core, entity)
     if not path:
-        core.popup("Aucun layout publié pour ce plan : l'overlay Maya n'a rien sur quoi se poser.", severity="warning")
+        core.popup("No published layout for this shot: the Maya overlay has nothing to sit on.", severity="warning")
         return None
 
     parent = hda.parent()
@@ -103,21 +97,17 @@ def import_layout_under(hda, entity):
         layout.parm("path").set(houdini_relative_path(str(path)))
         layout.parm("mayascale").set(0)
     else:
-        # Layout du MASTER : décalé dans le temps pour lire la partie du plan, comme
-        # template_layout.py - le daisy_import n'expose pas de time offset
         layout = parent.createNode("sublayer", node_name="layout_MASTER_import")
         layout.parm("filepath1").set(houdini_relative_path(str(path)))
         layout.parm("timeoffset1").set(-time_offset)
 
     hda.setInput(0, layout)
     layout.moveToGoodPosition()
-    print(f"[{hda.path()}] layout chargé sous l'import Maya : {path}")
+    print(f"[{hda.path()}] layout loaded under the Maya import: {path}")
     return layout
 
 
 def setup_maya_overlay(hda, entity):
-    # Un USD publié depuis Maya sur un plan est un overlay du layout, déjà à l'échelle
-    # de l'assembly : on le sous-layer sans le scale Maya et on met le layout dessous
     for name, value in (("importAs", 0), ("mayascale", 0)):
         parm = hda.parm(name)
         if parm:

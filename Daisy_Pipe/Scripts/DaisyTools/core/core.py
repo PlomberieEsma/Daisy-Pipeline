@@ -54,7 +54,7 @@ def get_core():
         import PrismInit
         core = PrismInit.pcore if getattr(PrismInit, "pcore", None) else PrismInit.prismInit(prismArgs=["noUI"])
     except Exception as e:
-        print(f"[Daisy] Prism est introubable. Veuillez vérifier que Prism est installé et configuré correctement. Erreur: {e}")
+        print(f"[Daisy] Prism not found. Please check that Prism is installed and configured correctly. Error: {e}")
         return None
     return core
 
@@ -163,14 +163,14 @@ def write_usd(preset_name, file_path, default_prim="", selection_only=True, over
                 #the export selection set already exists: reuse it instead of the live viewport selection
                 selection = cmds.sets(geo_set_name, query=True) or []
                 if not selection:
-                    raise RuntimeError(f"Le selection set '{geo_set_name}' existe mais est vide.")
+                    raise RuntimeError(f"The selection set '{geo_set_name}' exists but is empty.")
                 cmds.select(selection, replace=True)
             elif selection_only:
                 selection = cmds.ls(selection=True, long=True)
                 if not selection:
                     raise RuntimeError(
-                        "Aucune géométrie sélectionnée : sélectionne les nœuds à "
-                        "exporter avant de lancer l'export USD."
+                        "No geometry selected: select the nodes to "
+                        "export before running the USD export."
                     )
                 if not is_shot and not is_animation:
                     #no set yet: build it from the geo added to the Maya Objects list, for reuse next time
@@ -188,8 +188,8 @@ def write_usd(preset_name, file_path, default_prim="", selection_only=True, over
                 selection = cmds.ls(selection=True, long=True)
                 if not selection:
                     raise RuntimeError(
-                        "Aucune géométrie sélectionnée : sélectionne les nœuds à "
-                        "exporter avant de lancer l'export USD."
+                        "No geometry selected: select the nodes to "
+                        "export before running the USD export."
                     )
             else:
                 group_path = find_or_create_entity_group(default_prim)
@@ -211,7 +211,7 @@ def resolve_root_prim(layer_path, wanted=""):
 
     layer = Sdf.Layer.FindOrOpen(layer_path)
     if layer is None:
-        raise RuntimeError(f"Impossible d'ouvrir {layer_path}")
+        raise RuntimeError(f"Could not open {layer_path}")
 
     roots = [p.name for p in layer.rootPrims]
 
@@ -336,7 +336,7 @@ def create_master(file_path, master_path, default_prim="", frame_range=None):
             relative_file_path = "./" + relative_file_path
     except ValueError:
         # Disques différents : pas de relatif possible, on garde l'absolu
-        print(f"create_master: chemin relatif impossible entre {file_path} et {master_path}")
+        print(f"create_master: no relative path possible between {file_path} and {master_path}")
         relative_file_path = file_path.replace("\\", "/")
 
     if not os.path.exists(master_path): #check if master usd file already exists if not we create it
@@ -353,7 +353,7 @@ def create_master(file_path, master_path, default_prim="", frame_range=None):
 
         root_layer.Save()
 
-        print(f"Fichier créé : {master_path}")
+        print(f"File created: {master_path}")
 
     else: #if master usd file already exists we update the sublayer paths and framerange
         layer = Sdf.Layer.FindOrOpen(master_path) #find master usd file
@@ -369,7 +369,7 @@ def create_master(file_path, master_path, default_prim="", frame_range=None):
 
         layer.Save() #save master usd file
 
-        print(f"SubLayer mis à jour : {master_path}")
+        print(f"SubLayer updated: {master_path}")
 
 
 def create_master_clips(frame_paths, frame_range, clips_path, default_prim=""):
@@ -398,7 +398,7 @@ def create_master_clips(frame_paths, frame_range, clips_path, default_prim=""):
     result.pseudoRoot.SetInfo("metersPerUnit", 0.01)
     result.Save()
 
-    print(f"Fichier de clips créé : {clips_path}")
+    print(f"Clips file created: {clips_path}")
 
     return clips_path
 

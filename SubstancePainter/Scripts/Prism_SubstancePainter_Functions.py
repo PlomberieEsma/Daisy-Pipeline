@@ -103,7 +103,7 @@ class Prism_SubstancePainter_Functions(object):
             sp_project.save_as(filepath)
             return True
         except Exception as e:
-            self.core.popup("Impossible de sauvegarder la scene:\n%s" % e)
+            self.core.popup("Could not save the scene:\n%s" % e)
             return False
 
     @err_catcher(name=__name__)
@@ -127,7 +127,7 @@ class Prism_SubstancePainter_Functions(object):
             sp_project.open(filepath)
             return True
         except Exception as e:
-            self.core.popup("Impossible d'ouvrir la scene:\n%s" % e)
+            self.core.popup("Could not open the scene:\n%s" % e)
             return False
 
     @err_catcher(name=__name__)
@@ -384,8 +384,8 @@ class Prism_SubstancePainter_Functions(object):
         oldFilePath = self.getCurrentFileName(origin)
         if oldFilePath == "":
             self.core.popup(
-                "Merci d'utiliser le Project Browser pour créer un nouveau "
-                "fichier avant d'utiliser 'Save Comment'."
+                "Please use the Project Browser to create a new "
+                "file before using 'Save Comment'."
             )
             return False
 
@@ -425,13 +425,13 @@ class Prism_SubstancePainter_Functions(object):
 
         filepath = self.getCurrentFileName(origin)
         if not filepath:
-            self.core.popup("Aucune scene ouverte.")
+            self.core.popup("No scene open.")
             return
 
         versionInfoPath = os.path.splitext(filepath)[0] + "versioninfo.json"
         if not os.path.isfile(versionInfoPath):
             self.core.popup(
-                "Impossible de trouver les informations de la scene:\n%s" % versionInfoPath
+                "Could not find the scene information:\n%s" % versionInfoPath
             )
             return
 
@@ -439,7 +439,7 @@ class Prism_SubstancePainter_Functions(object):
             with open(versionInfoPath, "r") as f:
                 data = json.load(f)
         except Exception as e:
-            self.core.popup("Impossible de lire les informations de la scene:\n%s" % e)
+            self.core.popup("Could not read the scene information:\n%s" % e)
             return
 
         entity = {

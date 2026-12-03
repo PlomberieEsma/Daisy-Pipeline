@@ -35,7 +35,7 @@ def setup_daisy_cam(core, entity, layout, group_name, sequence, shot, shot_range
     # Reimport: a DaisyCam already in the scene is never imported again nor updated
     existing = find_existing_daisy_cam(sequence, shot)
     if existing:
-        print("DaisyCam de %s_%s déjà présente : import ignoré" % (sequence, shot))
+        print("DaisyCam for %s_%s already present: import skipped" % (sequence, shot))
         return existing
 
     if published:
