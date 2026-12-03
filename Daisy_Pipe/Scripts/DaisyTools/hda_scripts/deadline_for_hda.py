@@ -51,27 +51,32 @@ class Error(Exception):
 #=========================================================== SET VARIABLES ===============================================================
 ##########################################################################################################################################
 
-core = get_core()
-info = get_entity_info()
-assert core is not None
-assert info is not None
+# The Prism / shot info is read when needed, not at import: this module is also
+# imported by the Daisy Export in asset scenes (no sequence / shot there)
 
-seq_and_sht_name = info["name"]
-shot_entity = info["entity"]
-project_path = core.sequencePath.replace("\\", "/")
-project_path = project_path.removesuffix("/03_Production/Shots")
-department = info["department"]
-task = info["task"]
+def _shot_context() -> dict[str, Any]:
+    #-----------------------------------------------------------------------#
+    # Prism core, shot entity, task and version padding of the scene        #
+    # Raise an error if the scene is not a shot                             #
+    #-----------------------------------------------------------------------#
+    core = get_core()
+    info = get_entity_info()
+    if core is None or info is None:
+        raise Error("no Prism entity found for this scene")
+    shot_entity = info["entity"]
+    if "sequence" not in shot_entity or "shot" not in shot_entity:
+        raise Error("this scene is not a shot, the render folders can't be created")
 
-sequence_name = shot_entity["sequence"]
-shot_name = shot_entity["shot"]
+    project_path = core.sequencePath.replace("\\", "/").removesuffix("/03_Production/Shots")
+    with open(f"{project_path}/00_Pipeline/pipeline.json", mode="r", encoding="utf-8") as read_file:
+        pipeline_file = json.load(read_file)
 
-#get variables from pipeline.json
-config_file_path = f"{project_path}/00_Pipeline/pipeline.json"
-with open(config_file_path, mode="r", encoding="utf-8") as read_file:
-    pipeline_file = json.load(read_file)
-
-version_padding = pipeline_file["globals"]["versionPadding"] # number of digits to compose a version
+    return {
+        "core": core,
+        "shot_entity": shot_entity,
+        "task": info["task"],
+        "version_padding": pipeline_file["globals"]["versionPadding"],  # number of digits of a version
+    }
 
 LAYERS_MULTIPARM = "deadline_layers" # multiparm of the Deadline tab, synced with "render_layers"
 LAYER_START = 0 # multistartoffset of the layers multiparms in the HDA
@@ -89,10 +94,15 @@ def create_render_folders(node: hou.Node, index: int, identifier_name: str) -> N
     # identifier_name = name of the identifier in Prism for this render     #
     #-----------------------------------------------------------------------#
 
+    context = _shot_context()
+    core = context["core"]
+    shot_entity = context["shot_entity"]
+    task = context["task"]
+
     version_parm = node.parm(f"version{index}")
     if version_parm is None:
         raise Error(f"no version parm for the layer {index} ({identifier_name}) on {node.path()}")
-    version = f"v{version_parm.eval():0{version_padding}d}"
+    version = f"v{version_parm.eval():0{context['version_padding']}d}"
 
     # create the folders to put the exr files
     updated_entity = dict(shot_entity)  # copy, don't change the shot entity
