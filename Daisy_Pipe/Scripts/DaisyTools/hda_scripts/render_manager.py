@@ -186,7 +186,7 @@ def create_layer(kwargs: dict[str, Any]) -> None:
     render_rop1.parm("f1").setExpression(f"ch(\"../{node.name()}/start_end_inc{multiparm_index}x\")")# start frame
     render_rop1.parm("f2").setExpression(f"ch(\"../{node.name()}/start_end_inc{multiparm_index}y\")")# end frame
     render_rop1.parm("f3").setExpression(f"ch(\"../{node.name()}/start_end_inc{multiparm_index}z\")")# increment
-    render_rop1.parm("renderer").set("HdPrmanLoaderRendererPlugin")# RenderMan RIS -> "HdPrmanLoaderRendererPlugin" for XPU
+    render_rop1.parm("renderer").set("HdPrmanLoaderRendererPlugin")# RenderMan RIS -> "HdPrmanXpuLoaderRendererPlugin" for XPU
     render_rop1.parm("rendersettings").set(f"/{seq_and_sht_name}/Render/rendersettings")
     render_rop1.parm("husk_instantshutter").set(1)# disable motion blur
     render_rop1.parm("dosnapshot").set(0)# snapshot intervall
@@ -427,13 +427,18 @@ def update_type(kwargs: dict[str, Any]) -> None:
     if layer_type_number == 0:
         file_extension = "exr"
         product_type = "openexr"
+        renderer = "HdPrmanLoaderRendererPlugin"# Rman RIS
     elif layer_type_number == 1:
         file_extension = "exr"
         product_type = "cryptomatte"
+        renderer = "HdPrmanXpuLoaderRendererPlugin"# Rman XPU
 
     settings_node = hou.node(f"/stage/{layer_name}_settings")
     product_name_parm = settings_node.parm("productName")
     product_type_parm = settings_node.parm("productType")
+
+    rop_node = hou.node(f"/stage/{layer_name}_RENDER")
+    renderer_parm = rop_node.parm("renderer")
 
     # modify the path
     old_path = product_name_parm.eval()
@@ -447,6 +452,7 @@ def update_type(kwargs: dict[str, Any]) -> None:
 
     product_name_parm.set(new_path)
     product_type_parm.set(product_type)
+    renderer_parm.set(renderer)
 
 def on_create(hda: Optional[hou.Node] = None, strict: bool = False, **kwargs: Any) -> None:
     #-----------------------------------------------------------------------#
