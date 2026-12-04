@@ -226,7 +226,10 @@ def nodes_template_lighting() -> dict[str,Any]:
                                      "pxrbarnlightfilter",
                                      "pxrcookielightfilter",
                                      "pxrramplightfilter",
-                                     "pxrrodlightfilter"], [-15,0]))
+                                     "pxrrodlightfilter",
+                                     "rendergeometrysettings",
+                                     "rendervar::2.0",
+                                     "additionalrendervars"], [-15,0]))
 
 
     elapsed_counter = perf_counter() - start_counter

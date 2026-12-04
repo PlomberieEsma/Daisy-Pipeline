@@ -802,6 +802,7 @@ def on_farm_export(kwargs: dict[str, Any]) -> None:
     hda = kwargs["node"]
     deadline = _deadline()
     try:
+        deadline.check_pool(hda)  # no farm submit without a Deadline pool
         deadline.cleanup_pdgtemp()
 
         update_path(hda, strict=True)

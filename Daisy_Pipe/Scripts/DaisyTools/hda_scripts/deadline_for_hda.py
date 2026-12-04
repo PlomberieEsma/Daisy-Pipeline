@@ -26,7 +26,7 @@
 
 #import modules
 import hou # type: ignore
-import json, re, os, time, shutil, subprocess, tempfile
+import json, re, os, time, shutil, subprocess, tempfile, glob
 from typing import Any
 from Scripts.DaisyTools.core.core import get_core
 from Scripts.DaisyTools.core.get_entity_info import get_entity_info
@@ -51,27 +51,32 @@ class Error(Exception):
 #=========================================================== SET VARIABLES ===============================================================
 ##########################################################################################################################################
 
-core = get_core()
-info = get_entity_info()
-assert core is not None
-assert info is not None
+# The Prism / shot info is read when needed, not at import: this module is also
+# imported by the Daisy Export in asset scenes (no sequence / shot there)
 
-seq_and_sht_name = info["name"]
-shot_entity = info["entity"]
-project_path = core.sequencePath.replace("\\", "/")
-project_path = project_path.removesuffix("/03_Production/Shots")
-department = info["department"]
-task = info["task"]
+def _shot_context() -> dict[str, Any]:
+    #-----------------------------------------------------------------------#
+    # Prism core, shot entity, task and version padding of the scene        #
+    # Raise an error if the scene is not a shot                             #
+    #-----------------------------------------------------------------------#
+    core = get_core()
+    info = get_entity_info()
+    if core is None or info is None:
+        raise Error("no Prism entity found for this scene")
+    shot_entity = info["entity"]
+    if "sequence" not in shot_entity or "shot" not in shot_entity:
+        raise Error("this scene is not a shot, the render folders can't be created")
 
-sequence_name = shot_entity["sequence"]
-shot_name = shot_entity["shot"]
+    project_path = core.sequencePath.replace("\\", "/").removesuffix("/03_Production/Shots")
+    with open(f"{project_path}/00_Pipeline/pipeline.json", mode="r", encoding="utf-8") as read_file:
+        pipeline_file = json.load(read_file)
 
-#get variables from pipeline.json
-config_file_path = f"{project_path}/00_Pipeline/pipeline.json"
-with open(config_file_path, mode="r", encoding="utf-8") as read_file:
-    pipeline_file = json.load(read_file)
-
-version_padding = pipeline_file["globals"]["versionPadding"] # number of digits to compose a version
+    return {
+        "core": core,
+        "shot_entity": shot_entity,
+        "task": info["task"],
+        "version_padding": pipeline_file["globals"]["versionPadding"],  # number of digits of a version
+    }
 
 LAYERS_MULTIPARM = "deadline_layers" # multiparm of the Deadline tab, synced with "render_layers"
 LAYER_START = 0 # multistartoffset of the layers multiparms in the HDA
@@ -89,10 +94,15 @@ def create_render_folders(node: hou.Node, index: int, identifier_name: str) -> N
     # identifier_name = name of the identifier in Prism for this render     #
     #-----------------------------------------------------------------------#
 
+    context = _shot_context()
+    core = context["core"]
+    shot_entity = context["shot_entity"]
+    task = context["task"]
+
     version_parm = node.parm(f"version{index}")
     if version_parm is None:
         raise Error(f"no version parm for the layer {index} ({identifier_name}) on {node.path()}")
-    version = f"v{version_parm.eval():0{version_padding}d}"
+    version = f"v{version_parm.eval():0{context['version_padding']}d}"
 
     # create the folders to put the exr files
     updated_entity = dict(shot_entity)  # copy, don't change the shot entity
@@ -100,7 +110,8 @@ def create_render_folders(node: hou.Node, index: int, identifier_name: str) -> N
     render_folder = core.mediaProducts.createIdentifier(entity=updated_entity, identifier=identifier_name)
 
     # create the version folder if it doesn't exist and the aov one
-    if render_folder != None and len(os.listdir(render_folder)) == 0:
+    # (checked per version: a new version must be created even if older ones exist)
+    if render_folder != None and not os.path.isdir(os.path.join(render_folder, version)):
         core.mediaProducts.createVersion(entity=updated_entity, identifier=identifier_name, version=version)
         core.mediaProducts.createAov(entity=updated_entity, identifier=identifier_name, version=version, aov="rgb")
 
@@ -122,6 +133,8 @@ def render_single_layer(kwargs: dict[str, Any]) -> None:
     #-----------------------------------------------------------------------#
 
     node = kwargs["node"]
+    if not _pool_ok(node):
+        return
     multiparm_index = int(kwargs["script_multiparm_index"])
     layer_name = node.parm(f"deadline_layer_name{multiparm_index}").eval()
 
@@ -225,6 +238,8 @@ def render_all_layers(kwargs: dict[str, Any]) -> None:
     # kwargs = dict taken from the callbgack of the HDA                     #
     #-----------------------------------------------------------------------#
     node = kwargs["node"]
+    if not _pool_ok(node):
+        return
     layers = _layer_names(node)
     for index, name in layers:
         create_render_folders(node, index, name)
@@ -247,6 +262,36 @@ def _job_setting(hda: hou.Node, name: str, default: Any = "") -> Any:
         except RuntimeError:
             parm = None
     return parm.eval() if parm is not None else default
+
+
+def check_pool(hda: hou.Node) -> None:
+    #-----------------------------------------------------------------------#
+    # Stop the farm submit if no Deadline pool is chosen                    #
+    # Used by the Daisy Render Manager and the Daisy Export                 #
+    #                                                                       #
+    # hda = Daisy Export or Daisy Render Manager node                       #
+    #-----------------------------------------------------------------------#
+    pool = str(_job_setting(hda, "deadline_jobpool")).strip()
+    if not pool or pool.lower() == "none":
+        raise Error("No Deadline pool selected (Job Pool is \"none\").\n"
+                    "Choose a pool in the Deadline tab before sending to the farm.")
+
+
+def _pool_ok(hda: hou.Node) -> bool:
+    #-----------------------------------------------------------------------#
+    # check_pool with a popup instead of an error, for the HDA buttons      #
+    #                                                                       #
+    # hda = Daisy Render Manager node                                       #
+    #-----------------------------------------------------------------------#
+    try:
+        check_pool(hda)
+    except Error as e:
+        print(e)
+        if hou.isUIAvailable():
+            hou.ui.displayMessage(str(e), title="Daisy Render Manager",
+                                  severity=hou.severityType.Error)
+        return False
+    return True
 
 
 def _batch_name() -> str:
@@ -306,6 +351,14 @@ def submit_layers(hda: hou.Node, layer_names: list[str]) -> list[tuple[str, str]
     # layer_names = layers to render                                        #
     # returns the list of (layer name, job id)                              #
     #-----------------------------------------------------------------------#
+    check_pool(hda)  # also checked by the buttons, this one guards other callers
+    poster = _poster_settings(hda)
+    if poster:
+        for name in layer_names:
+            rop = hou.node(f"/stage/{name}_RENDER")
+            if rop is not None and not rop.isBypassed():
+                _setup_tile_expressions(rop)
+
     hou.hipFile.save()  # the farm opens the saved scene
     hip_path = hou.hipFile.path()
     batch_name = _batch_name()
@@ -337,28 +390,233 @@ def submit_layers(hda: hou.Node, layer_names: list[str]) -> list[tuple[str, str]
             print(f"[{name}] skipped: /stage/{name}_RENDER not found or bypassed")
             continue
 
-        job_file = os.path.join(submit_dir, f"{name}_job.txt")
-        plugin_file = os.path.join(submit_dir, f"{name}_plugin.txt")
-        _write_info_file(job_file, [("Name", name), ("Frames", _frames_string(rop))] + common)
-        _write_info_file(plugin_file, [
+        # the renderer doesn't create the output folder: without it the frames are lost
+        try:
+            _create_output_folder(name, rop, poster)
+        except (Error, OSError) as e:
+            errors.append(f"{name}: can't create the output folder: {e}")
+            continue
+
+        plugin_info = [
             ("SceneFile", hip_path),
             ("OutputDriver", rop.path()),
             ("Version", houdini_version),
             ("IgnoreInputs", "False"),
-        ])
+        ]
 
-        result = subprocess.run([_deadline_cmd(), "-SubmitJob", job_file, plugin_file],
-                                capture_output=True, text=True, timeout=120,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        job_id = re.search(r"JobID=(\S+)", result.stdout)
+        if poster:
+            jobs += _submit_poster_layer(submit_dir, name, rop, common, hip_path, poster, errors)
+            continue
+
+        job_id = _submit_job(submit_dir, name,
+                             [("Name", name), ("Frames", _frames_string(rop))] + common,
+                             plugin_info, errors)
         if job_id:
-            jobs.append((name, job_id.group(1)))
-        else:
-            errors.append(f"{name}:\n{result.stdout}\n{result.stderr}".strip())
+            jobs.append((name, job_id))
 
     shutil.rmtree(submit_dir, ignore_errors=True)
     if errors:
         raise Error("Deadline SubmitJob failed for:\n\n" + "\n\n".join(errors))
+    return jobs
+
+
+def _create_output_folder(name: str, rop: hou.Node, poster: dict[str, Any] | None) -> None:
+    #-----------------------------------------------------------------------#
+    # Create the folder where the layer writes its images (productName of   #
+    # its render settings) if it doesn't exist                              #
+    #                                                                       #
+    # name = layer name                                                     #
+    # rop = render ROP of the layer                                         #
+    # poster = settings from _poster_settings, None for a normal render     #
+    #-----------------------------------------------------------------------#
+    if poster and poster["frame"] is not None:
+        frame = poster["frame"]
+    else:
+        frame = int(round(rop.parm("f1").eval()))
+    folder = _product_folder(name, frame)
+    if not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+        print(f"[{name}] output folder created: {folder}")
+
+
+def _submit_job(submit_dir: str, stem: str, job_entries: list[tuple[str, Any]],
+                plugin_entries: list[tuple[str, Any]], errors: list[str]) -> str | None:
+    #-----------------------------------------------------------------------#
+    # Write the info files of one job and submit it with deadlinecommand    #
+    #                                                                       #
+    # submit_dir = temp folder for the info files                           #
+    # stem = name of the info files                                         #
+    # job_entries, plugin_entries = content of the job / plugin info files  #
+    # errors = list where the error message is added if the submit fails   #
+    # returns the job id, None if the submit failed                         #
+    #-----------------------------------------------------------------------#
+    job_file = os.path.join(submit_dir, f"{stem}_job.txt")
+    plugin_file = os.path.join(submit_dir, f"{stem}_plugin.txt")
+    _write_info_file(job_file, job_entries)
+    _write_info_file(plugin_file, plugin_entries)
+
+    result = subprocess.run([_deadline_cmd(), "-SubmitJob", job_file, plugin_file],
+                            capture_output=True, text=True, timeout=120,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    job_id = re.search(r"JobID=(\S+)", result.stdout)
+    if job_id:
+        return job_id.group(1)
+    errors.append(f"{stem}:\n{result.stdout}\n{result.stderr}".strip())
+    return None
+
+
+##########################################################################################################################################
+#=========================================================== POSTER / TILES ==============================================================
+##########################################################################################################################################
+
+# Poster mode: one big still image split in tiles. One Deadline job renders the
+# tiles (one task per tile, the task number is the tile index, run with hython
+# by render_tile.py), then a second job stitches them (stitch_tiles.py).
+# The tile settings reach the ROP through environment variables, so a local
+# render (variables not set) is not tiled.
+
+POSTER_MODE_PARM = "tile_toggle"   # toggle on the HDA
+POSTER_TILES_PARM = "tile_size"    # integer with 2 components (tiles in X, tiles in Y)
+POSTER_FRAME_PARM = "tile_frame"   # integer, frame to render
+DEFAULT_POSTER_TILES = (4, 6)
+
+TILE_ENV = "DAISY_TILE"
+TILES_X_ENV = "DAISY_TILES_X"
+TILES_Y_ENV = "DAISY_TILES_Y"
+TILE_SUFFIX = "_tile%02d"  # the stitch script looks for this suffix
+
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
+STITCH_SCRIPT = f"{_SCRIPTS_DIR}/stitch_tiles.py"
+RENDER_TILE_SCRIPT = f"{_SCRIPTS_DIR}/render_tile.py"
+
+
+def _poster_settings(hda: hou.Node) -> dict[str, Any] | None:
+    #-----------------------------------------------------------------------#
+    # Read the poster parms of the HDA                                      #
+    # None if the poster mode is off or the parm doesn't exist              #
+    #                                                                       #
+    # hda = Daisy Render Manager node                                       #
+    #-----------------------------------------------------------------------#
+    mode = hda.parm(POSTER_MODE_PARM)
+    if mode is None or not mode.eval():
+        return None
+    tiles = hda.parmTuple(POSTER_TILES_PARM)
+    tiles_x, tiles_y = tiles.eval() if tiles is not None else DEFAULT_POSTER_TILES
+    frame = hda.parm(POSTER_FRAME_PARM)
+    return {
+        "tiles_x": max(1, int(tiles_x)),
+        "tiles_y": max(1, int(tiles_y)),
+        "frame": int(frame.eval()) if frame is not None else None,
+    }
+
+
+def _env_int_expr(var: str, default: int) -> str:
+    #-----------------------------------------------------------------------#
+    # Python expression reading an integer environment variable             #
+    #-----------------------------------------------------------------------#
+    return f'int(__import__("os").environ.get("{var}", "{default}"))'
+
+
+def _setup_tile_expressions(rop: hou.Node) -> None:
+    #-----------------------------------------------------------------------#
+    # Link the "Tiled Render" parms of the usdrender ROP to the tile        #
+    # environment variables set on each Deadline tile job                   #
+    #                                                                       #
+    # rop = render ROP of the layer                                         #
+    #-----------------------------------------------------------------------#
+    if rop.parm("husk_tile") is None or rop.parmTuple("husk_tilecount") is None:
+        raise Error(f"{rop.path()} has no Tiled Render parms (husk_tile), "
+                    f"this Houdini version can't render posters in tiles")
+
+    py = hou.exprLanguage.Python
+    rop.parm("husk_tile").setExpression(f"int({_env_int_expr(TILES_X_ENV, 0)} > 0)", py)
+    for parm, var in zip(rop.parmTuple("husk_tilecount"), (TILES_X_ENV, TILES_Y_ENV)):
+        parm.setExpression(_env_int_expr(var, 1), py)
+    rop.parm("husk_tileindex").setExpression(_env_int_expr(TILE_ENV, 0), py)
+    if rop.parm("husk_tilesuffix") is not None:
+        rop.parm("husk_tilesuffix").set(TILE_SUFFIX)
+
+
+def _product_folder(name: str, frame: int) -> str:
+    #-----------------------------------------------------------------------#
+    # Folder of the rendered images of a layer (productName of its render   #
+    # settings, evaluated at the poster frame)                              #
+    #                                                                       #
+    # name = layer name                                                     #
+    # frame = poster frame                                                  #
+    #-----------------------------------------------------------------------#
+    settings = hou.node(f"/stage/{name}_settings")
+    if settings is None or settings.parm("productName") is None:
+        raise Error(f"/stage/{name}_settings not found, can't find where the tiles are rendered")
+    path = settings.parm("productName").evalAtFrame(frame)
+    return os.path.dirname(path).replace("\\", "/")
+
+
+def _houdini_executables() -> dict[str, str]:
+    #-----------------------------------------------------------------------#
+    # hython (renders the tiles), Python of Houdini (no license needed,     #
+    # runs the stitch script) and itilestitch                               #
+    # The farm machines must have Houdini installed at the same path        #
+    #-----------------------------------------------------------------------#
+    hfs = hou.text.expandString("$HFS")
+    hython = os.path.join(hfs, "bin", "hython.exe")
+    pythons = sorted(glob.glob(os.path.join(hfs, "python3*", "python.exe")))
+    return {
+        "hython": hython.replace("\\", "/"),
+        "python": (pythons[-1] if pythons else hython).replace("\\", "/"),
+        "itilestitch": os.path.join(hfs, "bin", "itilestitch.exe").replace("\\", "/"),
+    }
+
+
+def _submit_poster_layer(submit_dir: str, name: str, rop: hou.Node, common: list[tuple[str, Any]],
+                         hip_path: str, poster: dict[str, Any],
+                         errors: list[str]) -> list[tuple[str, str]]:
+    #-----------------------------------------------------------------------#
+    # Submit the tiles job (one task per tile), then a stitch job that      #
+    # waits for it                                                          #
+    #                                                                       #
+    # submit_dir = temp folder for the info files                           #
+    # name = layer name                                                     #
+    # rop = render ROP of the layer                                         #
+    # common = job info entries shared by all the jobs                      #
+    # hip_path = saved scene opened by the farm                             #
+    # poster = settings from _poster_settings                               #
+    # errors = list where the errors are added                              #
+    # returns the list of (label, job id) to show to the user               #
+    #-----------------------------------------------------------------------#
+    tiles_x, tiles_y = poster["tiles_x"], poster["tiles_y"]
+    count = tiles_x * tiles_y
+    frame = poster["frame"] if poster["frame"] is not None else int(round(rop.parm("f1").eval()))
+    exes = _houdini_executables()
+
+    # CommandLine jobs: the Plugin and ChunkSize of common are replaced
+    command_common = [(key, value) for key, value in common if key not in ("Plugin", "ChunkSize")]
+
+    # tiles job: task N renders the tile N (<STARTFRAME> = task number)
+    tile_arguments = (f'"{RENDER_TILE_SCRIPT}" --hip "{hip_path}" --rop "{rop.path()}" '
+                      f'--frame {frame} --tile <STARTFRAME> --tiles-x {tiles_x} --tiles-y {tiles_y}')
+    tiles_id = _submit_job(submit_dir, f"{name}_tiles", [
+        ("Name", f"{name} tiles {tiles_x}x{tiles_y}"),
+        ("Plugin", "CommandLine"),
+        ("Frames", f"0-{count - 1}"),
+        ("ChunkSize", 1),
+    ] + command_common, [("Executable", exes["hython"]), ("Arguments", tile_arguments)], errors)
+    if tiles_id is None:
+        return []
+
+    # stitch job: waits for all the tiles
+    out_dir = _product_folder(name, frame)
+    stitch_arguments = f'"{STITCH_SCRIPT}" --dir "{out_dir}" --tiles {count} --stitch "{exes["itilestitch"]}"'
+    stitch_id = _submit_job(submit_dir, f"{name}_stitch", [
+        ("Name", f"{name} stitch"),
+        ("Plugin", "CommandLine"),
+        ("Frames", frame),
+        ("JobDependencies", tiles_id),
+    ] + command_common, [("Executable", exes["python"]), ("Arguments", stitch_arguments)], errors)
+
+    jobs = [(f"{name}: {count} tiles ({tiles_x}x{tiles_y})", tiles_id)]
+    if stitch_id is not None:
+        jobs.append((f"{name}: stitch", stitch_id))
     return jobs
 
 
