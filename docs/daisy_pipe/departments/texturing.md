@@ -35,14 +35,14 @@ Pour commencer à travailler, il faut créer sa scène de travail Substance Pain
         Ce problème est dû au fait que Prism croit reconnaître son propre plugin Substance Painter au lieu de celui codé par notre super team (sorry on aurait pu esquiver cette erreur mais bon voilà)
 
 Il vous suffit ensuite d'ouvrir Substance Painter, une fenêtre popup apparait avec le Project Browser qui vous permet de choisir (ou créer) votre scène de travail.
-A la création, sélectionnez la ModH pour votre texturing. La ModH ne sera généralement pas utiliser en texture sauf exception. La Modé Sculpt, elle, sera utilisé pour baker vos textures mais pas en tant qu'asset texturé puisque trop lourd.
+A la création, sélectionnez la ModH pour votre texturing. La ModL ne sera généralement pas utiliser en texture sauf exception. La Modé Sculpt, elle, sera utilisé pour baker vos textures mais pas en tant qu'asset texturé puisque trop lourd.
 
-Suivez ensuite le fonctionnement comme dans le [mode d'emploi du Substance Painter](../../SubstancePainter/imports.md)
+Suivez ensuite le fonctionnement comme dans le [mode d'emploi de Substance Painter](../../SubstancePainter/imports.md)
 
 ## Travail en cours
 Vous pouvez ensuite texturer comme bon vous semble sans aucune limitation particulière. Vous avez accès à toutes les fonctionnalités natives à Substance Painter.
 
-Pour energistrer votre avancée, vous avez 2 options dans votre menu Prism : Save Version et Save Comment. Chacunes de ces 2 options permettent de sauver et incrémenter votre version. de travail, soit en mode rapide soit en ajoutant une commentaire et/ou un thumbnail. Si vous souhaitez uniquement sauver votre travail sans incrémenter, vous pouvez faire un Ctrl+S.
+Pour energistrer votre avancée, vous avez 2 options dans votre menu Prism : Save Version et Save Comment. Chacunes de ces 2 options permettent de sauver et incrémenter votre version de travail, soit en mode rapide soit en ajoutant une commentaire et/ou un thumbnail. Si vous souhaitez uniquement sauver votre travail sans incrémenter, vous pouvez faire un Ctrl+S.
 
 ## Exporter votre travail
 Pour l'export, veuillez suivre la logique de votre mode d'emploi d'export Substance Painter [mode d'emploi d'export Substance Painter](../../SubstancePainter/exports.md)
