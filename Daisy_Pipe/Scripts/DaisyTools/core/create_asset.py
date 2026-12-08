@@ -714,7 +714,7 @@ def nodes_var_grm(tasks: list[str], asset_name: str, node_input: Any, detections
 
 
     root_name = f"/{asset_name}_asset"
-    proxy_path = f"{env_var_path}/Export/Groom/master/{asset_name}_Groom_proxy_master.{usd_file_format}"
+    proxy_path = f"{env_var_path}/Export/Groom/master/{asset_name}_Groom_master_proxy.{usd_file_format}"
     render_path = f"{env_var_path}/Export/Groom/master/{asset_name}_Groom_master.{usd_file_format}"
 
     detect_grm = detections["grm"]
