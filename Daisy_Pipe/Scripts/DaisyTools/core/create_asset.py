@@ -1045,8 +1045,8 @@ def nodes_geo(tasks: list[str], asset_name: str, detetcions: dict[str,dict[str,A
     create_geo1.setName("create_geo1")
     create_geo1.setInput(0, create_component1)
     create_geo1.parm("primpath").set(f"{root_name}/geo/proxy\n{root_name}/geo/render")
-    create_geo1.parm("parentprimtype").set("UsdGeomScope") #scope
-    create_geo1.parm("primtype").set("UsdGeomScope") #scope
+    # create_geo1.parm("parentprimtype").set("UsdGeomScope") #scope
+    # create_geo1.parm("primtype").set("UsdGeomScope") #scope
 
     set_geo_purpose1 = lopnet.createNode("configureprimitive")
     set_geo_purpose1.setName("set_geo_purpose1")
@@ -1095,8 +1095,8 @@ def nodes_groom(tasks: list[str], asset_name: str, input_nodes: dict[str,Any], d
     create_grm1.setName("create_grm1")
     create_grm1.setInput(0, layer_grm_break1)
     create_grm1.parm("primpath").set(f"{root_name}/grm/proxy\n" + f"{root_name}/grm/render")
-    create_grm1.parm("parentprimtype").set("UsdGeomScope") #scope
-    create_grm1.parm("primtype").set("UsdGeomScope") #scope
+    # create_grm1.parm("parentprimtype").set("UsdGeomScope") #scope
+    # create_grm1.parm("primtype").set("UsdGeomScope") #scope
 
     set_grm_purpose1 = lopnet.createNode("configureprimitive")
     set_grm_purpose1.setName("set_grm_purpose1")
@@ -1226,11 +1226,18 @@ def nodes_payload(asset_name: str, input_nodes: dict[str,Any], detections: dict[
     config_prims_type1.setInput(0, ref_geo_grm_mtl1)
     config_prims_type1.parm("primpattern").set(f"{root_name}/geo {root_name}/geo/* {root_name}/grm {root_name}/grm/* {root_name}/mtl")
     config_prims_type1.parm("settype").set(1)
-    config_prims_type1.parm("type").set("UsdGeomScope") #scope
+    config_prims_type1.parm("type").set("UsdGeomXform") #xform
+
+    config_prims_kind1 = lopnet.createNode("configureprimitive")
+    config_prims_kind1.setName("config_prims_kind1")
+    config_prims_kind1.setInput(0, config_prims_type1)
+    config_prims_kind1.parm("primpattern").set(f"{root_name}/geo {root_name}/grm {root_name}/mtl")
+    config_prims_kind1.parm("setkind").set(1)
+    config_prims_kind1.parm("kind").set("subcomponent")
 
     config_prims_specifier1 = lopnet.createNode("configureprimitive")
     config_prims_specifier1.setName("config_prims_specifier1")
-    config_prims_specifier1.setInput(0, config_prims_type1)
+    config_prims_specifier1.setInput(0, config_prims_kind1)
     config_prims_specifier1.parm("primpattern").set(f"{root_name}/geo {root_name}/geo/* {root_name}/grm {root_name}/grm/* {root_name}/mtl {root_name}/mtl/*")
     config_prims_specifier1.parm("setspecifier").set(1)
     config_prims_specifier1.parm("specifier").set("def") #define
