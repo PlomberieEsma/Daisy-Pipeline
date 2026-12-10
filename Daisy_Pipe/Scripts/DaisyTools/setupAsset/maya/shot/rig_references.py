@@ -107,11 +107,52 @@ def pick_usd_name(asset, usd_names, used):
     #--------------------------------------------------------------------------#
 
     for name in usd_names:
-        if name in used or cmds.namespace(exists=name):
+        if not is_name_free(name, used):
             continue
         if name == asset or (name.startswith(asset) and name[len(asset):].isdigit()):
             return name
     return None
+
+
+def is_name_free(name, used):
+    #--------------------------------------------------------------------------#
+    # Check that a namespace can be given to a new reference as it is         #
+    # An empty namespace (left by a removed rig) is deleted to free the name  #
+    # A node with the same name blocks it: Maya would rename the namespace    #
+    # (April -> April1) without telling                                       #
+    #                                                                          #
+    # name = namespace to check                                                #
+    # used = names already taken in the Maya scene group                       #
+    #                                                                          #
+    # return True if the reference will get exactly this namespace            #
+    #--------------------------------------------------------------------------#
+
+    if name in used:
+        return False
+    if cmds.namespace(exists=":" + name):
+        if cmds.namespaceInfo(":" + name, listNamespace=True):
+            return False
+        cmds.namespace(removeNamespace=":" + name)
+        print("Removed empty namespace: %s" % name)
+    return not cmds.ls(name)
+
+
+def unique_namespace(asset, used):
+    #--------------------------------------------------------------------------#
+    # Pick a free namespace for an asset that has no USD name left             #
+    # asset, then asset02, asset03, ... (same format as the USD names)         #
+    #                                                                          #
+    # asset = asset name (e.g.: pufferfish)                                    #
+    # used = names already taken in the Maya scene group                       #
+    #                                                                          #
+    # return the namespace                                                     #
+    #--------------------------------------------------------------------------#
+
+    name, index = asset, 1
+    while not is_name_free(name, used):
+        index += 1
+        name = "%s%02d" % (asset, index)
+    return name
 
 
 def reference_rig_scenes(core, info, shot_group, layout=None, ask=False):
@@ -121,7 +162,8 @@ def reference_rig_scenes(core, info, shot_group, layout=None, ask=False):
     # The rig task depends on the department (RigL in layout, RigH else),    #
     # and is always RigL in the MASTER shot                                  #
     # The rig takes the name of its asset in the USD layout as namespace     #
-    # (pufferfish, then pufferfish02 when it is referenced a second time)    #
+    # (pufferfish, then pufferfish02 when it is referenced a second time),   #
+    # or a free asset name when the USD has none left (never no namespace)   #
     #                                                                        #
     # core = Prism core                                                      #
     # info = dict returned by get_entity_info()                              #
@@ -166,12 +208,20 @@ def reference_rig_scenes(core, info, shot_group, layout=None, ask=False):
             missing.append(item["name"])
             continue
 
-        # Same name as the asset in the USD, ":" (no namespace) if the USD has none left
-        usd_name = pick_usd_name(item["name"], usd_names, used)
-        nodes = reference_maya_scene(scene, namespace=usd_name or ":")
+        # Same name as the asset in the USD, a free asset name if the USD has none left:
+        # a rig without namespace gets renamed on name conflicts and its parent edits fail
+        namespace = pick_usd_name(item["name"], usd_names, used)
+        if not namespace:
+            namespace = unique_namespace(item["name"], used)
+            cmds.warning("%s has no free name in the USD layout, namespace: %s" % (item["name"], namespace))
+        nodes = reference_maya_scene(scene, namespace=namespace)
         if nodes is not None:
-            if usd_name:
-                used.add(usd_name)
+            # Namespace Maya really gave, read on the top node (April:April -> April)
+            roots = cmds.ls(nodes, assemblies=True) or []
+            actual = roots[0].rpartition(":")[0] if roots else namespace
+            if actual != namespace:
+                cmds.warning("%s referenced as %s instead of %s" % (item["name"], actual, namespace))
+            used.add(actual)
             group_rig_nodes(nodes, scene_group)
             referenced.append(scene)
 
