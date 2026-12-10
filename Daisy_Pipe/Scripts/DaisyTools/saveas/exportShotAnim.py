@@ -3,7 +3,9 @@
 #                                                                              #
 # The file is an overlay of the layout assembly: each rig's <asset>_geo group  #
 # is written at the path of the same geo in the assembly                       #
-#   /<shot>/scene/<asset>/<asset>/geo/<proxy|render>/<asset>_geo/<mesh>        #
+#   /<shot>/scene/<group>/<asset prim>/geo/<proxy|render>/<asset>_geo/<mesh>   #
+# the asset prim is found back in the layout from the namespace of the rig     #
+# (see core.get_layout_rig_assets)                                             #
 # and each DaisyCam at the path of the same camera                             #
 #   /<shot>/cam/DaisyCam_<seq>_<shot>/.../DaisyCam_<seq>_<shot>_camShape       #
 # so that sublayering it over the layout puts the animation on the static USD  #
@@ -17,7 +19,7 @@
 import os
 import tempfile
 
-from DaisyTools.core.core import usdExportParams, MASTER_SHOT, USD_CAM_KEYFRAMES
+from DaisyTools.core.core import usdExportParams, MASTER_SHOT, USD_CAM_KEYFRAMES, get_rig_file_info, get_layout_rig_assets
 
 LAYOUT_PRODUCT = "layout"
 SCENE_GROUP_NAME = "scene"
@@ -88,46 +90,64 @@ def find_shot_group(name):
     return group if group and cmds.objExists(group) else None
 
 
-def find_scene_group():
-    #-------------------------------------------------------------------#
-    # Find the group receiving the rigs in the shot: |<shot>|scene      #
-    #                                                                   #
-    # return the scene group long name, or None if there is none        #
-    #-------------------------------------------------------------------#
-
-    return find_shot_group(SCENE_GROUP_NAME)
-
-
-def get_rig_asset(core, rig):
-    #--------------------------------------------------------------------#
-    # Get the asset name and the geo purpose of a rig in the scene group #
-    # Read from the referenced rig scene, the node name if not found     #
-    #                                                                    #
-    # core = Prism core                                                  #
-    # rig = long name of the rig top node                                #
-    #                                                                    #
-    # return a tuple (asset name, purpose)                               #
-    #--------------------------------------------------------------------#
+def get_rig_references(core):
+    #--------------------------------------------------------------------------#
+    # List the rigs referenced in the scene (top references only, loaded)      #
+    # A rig is a reference of a rig product master (RigL, RigH), or of a rig   #
+    # work scene in the scenes of the older imports. It sits at the           #
+    # root of the scene with the name of its layout prim as namespace, or      #
+    # anywhere without namespace in the scenes of the older imports            #
+    #                                                                          #
+    # core = Prism core                                                        #
+    #                                                                          #
+    # return a list of dicts {asset, instance, purpose, heads}                 #
+    #   instance = namespace of the rig (its prim under scene in the layout),  #
+    #              the asset name for a rig without namespace                  #
+    #   heads = long names of the top transforms of the reference              #
+    #--------------------------------------------------------------------------#
 
     # pyrefly: ignore [missing-import]
     import maya.cmds as cmds
 
-    asset, task = None, None
-    if cmds.referenceQuery(rig, isNodeReferenced=True):
-        scene = cmds.referenceQuery(rig, filename=True, withoutCopyNumber=True)
-        data = core.getScenefileData(scene) or {}
-        asset, task = data.get("asset"), data.get("task")
+    cam_group = find_shot_group(CAM_GROUP_NAME)
+    rigs = []
+    for path in cmds.file(query=True, reference=True) or []:
+        try:
+            rn = cmds.referenceQuery(path, referenceNode=True)
+            if not cmds.referenceQuery(rn, isLoaded=True):
+                continue
+            scene = cmds.referenceQuery(rn, filename=True, withoutCopyNumber=True)
+            namespace = cmds.referenceQuery(rn, namespace=True).lstrip(":")
+            ref_nodes = cmds.referenceQuery(rn, nodes=True, dagPath=True) or []
+        except RuntimeError:
+            continue
 
-    if not asset:
-        asset = rig.split("|")[-1].split(":")[-1]
-    return asset, RIG_TASK_PURPOSES.get(task, DEFAULT_PURPOSE)
+        # Master of a rig product, or rig work scene of an older import
+        asset, task = get_rig_file_info(core, scene)
+        if not asset or task not in RIG_TASK_PURPOSES:
+            continue
+
+        # Top transforms of the reference, wherever they were parented
+        dag = set(cmds.ls(ref_nodes, long=True, type="transform") or [])
+        heads = sorted(n for n in dag if (cmds.listRelatives(n, parent=True, fullPath=True) or [None])[0] not in dag)
+        # A referenced DaisyCam belongs to the cameras, not to the rigs
+        if cam_group and any(h.startswith(cam_group + "|") for h in heads):
+            continue
+
+        rigs.append({
+            "asset": asset,
+            "instance": namespace.split(":")[-1] if namespace else asset,
+            "purpose": RIG_TASK_PURPOSES[task],
+            "heads": heads,
+        })
+    return rigs
 
 
-def find_geo_group(rig, asset):
+def find_geo_group(heads, asset):
     #-----------------------------------------------------------#
     # Find the <asset>_geo group of the modeling inside a rig   #
     #                                                           #
-    # rig = long name of the rig top node                       #
+    # heads = long names of the top transforms of the rig       #
     # asset = asset name                                        #
     #                                                           #
     # return the geo group long name, or None if not found      #
@@ -137,17 +157,18 @@ def find_geo_group(rig, asset):
     import maya.cmds as cmds
 
     name = asset + GEO_GROUP_SUFFIX
-    transforms = [rig] + (cmds.listRelatives(rig, allDescendents=True, type="transform", fullPath=True) or [])
-    for transform in transforms:
-        if transform.split("|")[-1].split(":")[-1] == name:
-            return transform
+    for head in heads:
+        transforms = [head] + (cmds.listRelatives(head, allDescendents=True, type="transform", fullPath=True) or [])
+        for transform in transforms:
+            if transform.split("|")[-1].split(":")[-1] == name:
+                return transform
     return None
 
 
 def is_in_nodes(rig, nodes):
     #-----------------------------------------------------------------------#
     # Check if a rig is part of the Maya Objects list of the export state   #
-    # A node above the rig (shot or scene group) selects all the rigs below #
+    # A node above the rig (shot or cam group) selects all the rigs below   #
     #                                                                       #
     # rig = long name of the rig top node                                   #
     # nodes = long names of the Maya Objects list                           #
@@ -158,40 +179,39 @@ def is_in_nodes(rig, nodes):
 
 def get_rigs_to_export(core, nodes=None):
     #-------------------------------------------------------------------------#
-    # List the rigs of the scene group and the geo group to export for each   #
+    # List the rigs of the scene and the geo group to export for each         #
+    # Several rigs of one asset are exported, each one under its instance     #
+    # (pufferfish, pufferfish02, ...)                                         #
     #                                                                         #
     # core = Prism core                                                       #
     # nodes = Maya Objects list of the export state, None = every rig         #
     #                                                                         #
-    # return a list of dicts {asset, purpose, geo}, empty if there is no rig  #
+    # return a list of dicts {asset, instance, purpose, geo}, empty if there  #
+    # is no rig                                                               #
     #-------------------------------------------------------------------------#
 
     # pyrefly: ignore [missing-import]
     import maya.cmds as cmds
 
-    scene_group = find_scene_group()
-    if scene_group is None:
-        return []
-
     if nodes:
         nodes = cmds.ls(nodes, long=True) or []
 
-    rigs, assets = [], set()
-    for rig in cmds.listRelatives(scene_group, children=True, type="transform", fullPath=True) or []:
-        if nodes and not is_in_nodes(rig, nodes):
+    rigs, instances = [], set()
+    for rig in get_rig_references(core):
+        if nodes and not any(is_in_nodes(head, nodes) for head in rig["heads"]):
             continue
 
-        asset, purpose = get_rig_asset(core, rig)
-        geo = find_geo_group(rig, asset)
+        asset, instance = rig["asset"], rig["instance"]
+        geo = find_geo_group(rig["heads"], asset)
         if geo is None:
-            cmds.warning("No %s%s group in %s: rig not exported" % (asset, GEO_GROUP_SUFFIX, rig))
+            cmds.warning("No %s%s group in the %s rig: rig not exported" % (asset, GEO_GROUP_SUFFIX, instance))
             continue
-        if asset in assets:
-            cmds.warning("%s appears several times in %s: only the first one is exported" % (asset, scene_group))
+        if instance in instances:
+            cmds.warning("%s is referenced several times: only the first one is exported" % instance)
             continue
 
-        assets.add(asset)
-        rigs.append({"asset": asset, "purpose": purpose, "geo": geo})
+        instances.add(instance)
+        rigs.append({"asset": asset, "instance": instance, "purpose": rig["purpose"], "geo": geo})
 
     return rigs
 
@@ -302,7 +322,7 @@ def camera_moves_at(transform, shape, frame):
 def get_shot_anim_nodes(core):
     #-------------------------------------------------------------------------#
     # Nodes to fill the Maya Objects list of the export state with: the geo   #
-    # group of every rig of |<shot>|scene and of every DaisyCam of |<shot>|cam#
+    # group of every referenced rig and of every DaisyCam of |<shot>|cam     #
     # (a node inside a rig exports that whole rig, see is_in_nodes)           #
     #                                                                         #
     # core = Prism core                                                       #
@@ -314,7 +334,7 @@ def get_shot_anim_nodes(core):
     for camera in get_cameras_to_export():
         rig = camera["rig"]
         # The DaisyCam rig has its own geo group: DaisyCam_<seq>_<shot>_geo
-        nodes.append(find_geo_group(rig, rig.split("|")[-1].split(":")[-1]) or rig)
+        nodes.append(find_geo_group([rig], rig.split("|")[-1].split(":")[-1]) or rig)
     return nodes
 
 # ------------------------------------------------------------------------------ #
@@ -373,16 +393,16 @@ def get_shot_prim_name(entity, layout_root, is_shot_layout):
     return Tf.MakeValidIdentifier("%s-%s" % (entity["sequence"], entity["shot"]))
 
 
-def find_layout_geo_path(layout_stage, layout_root, asset, purpose):
+def find_layout_geo_path(layout_stage, layout_root, prim_path, asset, purpose):
     #-------------------------------------------------------------------------------#
     # Path of the static geo of an asset in the layout assembly, relative to the    #
     # root prim of the assembly:                                                    #
-    #   scene/<asset>/<asset prim>/geo/<proxy|render>/<asset>_geo                   #
-    # <asset prim> is the defaultPrim of the asset USD referenced by the layout     #
-    # (e.g.: <asset>_asset): it is read in the assembly, never guessed              #
+    #   <asset prim>/geo/<proxy|render>/<asset>_geo                                 #
+    # the purpose groups are read in the assembly, never guessed                    #
     #                                                                               #
     # layout_stage = stage of the layout assembly (or None)                         #
     # layout_root = defaultPrim name of the layout (or None)                        #
+    # prim_path = asset prim, relative to the root (e.g.: scene/April/April_asset)  #
     # asset = asset name                                                            #
     # purpose = geo purpose of the rig (proxy for RigL, render for RigH)            #
     #                                                                               #
@@ -394,17 +414,18 @@ def find_layout_geo_path(layout_stage, layout_root, asset, purpose):
     from pxr import Sdf, Usd
 
     geo_name = asset + GEO_GROUP_SUFFIX
-    default = "%s/%s/%s%s/geo/%s/%s" % (SCENE_GROUP_NAME, asset, asset, ASSET_PRIM_SUFFIX, purpose, geo_name)
+    default = "%s/geo/%s/%s" % (prim_path, purpose, geo_name)
 
     root = Sdf.Path("/" + layout_root) if layout_root else None
-    asset_prim = layout_stage.GetPrimAtPath(root.AppendPath("%s/%s" % (SCENE_GROUP_NAME, asset))) if layout_stage and root else None
+    asset_prim = layout_stage.GetPrimAtPath(root.AppendPath(prim_path)) if layout_stage and root else None
     if not asset_prim:
-        cmds.warning("%s not found in the layout: the anim is written under %s" % (asset, default))
+        cmds.warning("%s not found in the layout: the anim is written under %s" % (prim_path, default))
         return default
 
     # <asset>_geo of every purpose published for this asset
+    # (instance proxies: the asset prim can be under an instanceable prim)
     geos = {}
-    for prim in Usd.PrimRange(asset_prim):
+    for prim in Usd.PrimRange(asset_prim, Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)):
         path = prim.GetPath()
         if prim.GetName() == geo_name and path.GetParentPath().GetParentPath().name == "geo":
             geos[path.GetParentPath().name] = path
@@ -600,8 +621,8 @@ def write_shot_anim_usd(core, entity, file_path, frame_range=None, overrides=Non
     cameras = get_cameras_to_export(nodes)
     if not rigs and not cameras:
         raise RuntimeError(
-            "Nothing to export: no rig under |<shot>|%s and no DaisyCam under |<shot>|%s.\n"
-            "Run Daisy import before exporting." % (SCENE_GROUP_NAME, CAM_GROUP_NAME)
+            "Nothing to export: no referenced rig and no DaisyCam under |<shot>|%s.\n"
+            "Run Daisy import before exporting." % CAM_GROUP_NAME
         )
 
     layout_path, time_offset, is_shot_layout = get_layout(core, entity)
@@ -619,31 +640,67 @@ def write_shot_anim_usd(core, entity, file_path, frame_range=None, overrides=Non
         frames = [cmds.currentTime(query=True)]
 
     # The rigs go through a Maya USD export, the cameras are written directly
-    tmp_dir, tmp_path, tmp_stage = None, None, None
+    # Namespaces are stripped in the USD: two rigs of one asset would both give
+    # /<asset>_geo, so each export holds at most one rig per asset (one export
+    # when every asset is there once)
+    tmp_dir, tmp_paths, tmp_stages = None, [], []
     if rigs:
         tmp_dir = tempfile.mkdtemp(prefix="daisy_anim_")
-        tmp_path = os.path.join(tmp_dir, "anim.usdc")
-        export_geo_groups(tmp_path, [rig["geo"] for rig in rigs], frame_range, overrides)
-        tmp_stage = Usd.Stage.Open(tmp_path)
+        batches, counts = [], {}
+        for rig in rigs:
+            index = counts.get(rig["asset"], 0)
+            counts[rig["asset"]] = index + 1
+            if index == len(batches):
+                batches.append([])
+            batches[index].append(rig)
+            rig["batch"] = index
+        for index, batch in enumerate(batches):
+            tmp_path = os.path.join(tmp_dir, "anim_%d.usdc" % index)
+            export_geo_groups(tmp_path, [rig["geo"] for rig in batch], frame_range, overrides)
+            tmp_paths.append(tmp_path)
+            tmp_stages.append(Usd.Stage.Open(tmp_path))
+
+    # Asset prim of each rig in the layout, from its namespace
+    layout_assets = {item["namespace"]: item for item in get_layout_rig_assets(layout_stage)}
+    not_in_layout = []
 
     layer = Sdf.Layer.CreateAnonymous(".usda")
     stage = Usd.Stage.Open(layer)
     unit = Gf.Matrix4d(1.0).SetScale(MAYA_TO_ASSEMBLY_SCALE)
 
     for rig in rigs:
-        asset, purpose = rig["asset"], rig["purpose"]
+        asset, instance, purpose = rig["asset"], rig["instance"], rig["purpose"]
+        tmp_stage = tmp_stages[rig["batch"]]
         geo_name = asset + GEO_GROUP_SUFFIX
         src_path = Sdf.Path("/" + geo_name)
         if not tmp_stage.GetPrimAtPath(src_path):
-            cmds.warning("%s missing from the Maya export: %s skipped" % (src_path, asset))
+            cmds.warning("%s missing from the Maya export: %s skipped" % (src_path, instance))
             continue
 
+        # Asset prim of the rig in the assembly: an over on a prim the layout does not
+        # have would be lost, the rig is skipped
+        item = layout_assets.get(instance)
+        if item is None and layout_stage:
+            cmds.warning("%s is not in the layout (renamed or removed?): %s skipped" % (instance, instance))
+            not_in_layout.append(instance)
+            continue
+        prim_path = item["prim_path"] if item else "%s/%s/%s%s" % (SCENE_GROUP_NAME, instance, asset, ASSET_PRIM_SUFFIX)
+
         # Path of the static geo in the assembly
-        geo_path = find_layout_geo_path(layout_stage, layout_root, asset, purpose)
+        geo_path = find_layout_geo_path(layout_stage, layout_root, prim_path, asset, purpose)
         dst_path = Sdf.Path("/%s/%s" % (shot_prim, geo_path))
 
         # Ancestors as "over": they keep the assembly type and placement
         Sdf.CreatePrimInLayer(layer, dst_path.GetParentPath())
+        # An instance (Pufferfish_0) ignores the opinions on its children: it is made
+        # a plain prim again, to take the anim
+        if layout_root:
+            layout_geo = Sdf.Path("/%s/%s" % (layout_root, geo_path))
+            for ancestor in layout_geo.GetPrefixes():
+                layout_prim = layout_stage.GetPrimAtPath(ancestor)
+                if layout_prim and layout_prim.IsInstance():
+                    relative = ancestor.MakeRelativePath(Sdf.Path("/" + layout_root))
+                    layer.GetPrimAtPath(Sdf.Path("/" + shot_prim).AppendPath(relative)).instanceable = False
         Sdf.CopySpec(tmp_stage.GetRootLayer(), src_path, layer, dst_path)
 
         # The kind of the assembly wins: the geo group of a Maya export is a component,
@@ -681,15 +738,24 @@ def write_shot_anim_usd(core, entity, file_path, frame_range=None, overrides=Non
         write_camera_anim(stage, layer, camera, dst_path, layout_parent, layout_stage, frames, frame_range, time_offset)
         print("Camera exported: %s -> %s" % (camera["shape"], dst_path))
 
+    if not_in_layout:
+        core.popup(
+            "These rigs have no prim in the layout (renamed or removed?), their anim is not exported:\n%s"
+            % "\n".join(not_in_layout),
+            title="Anim export", severity="warning",
+        )
+
     layer.defaultPrim = shot_prim
     if frame_range:
         layer.startTimeCode, layer.endTimeCode = frame_range
     layer.Export(file_path)
 
-    tmp_stage = None
-    if tmp_path:
+    # Release the stages before removing their files (locked on Windows)
+    tmp_stage = tmp_stages = None
+    if tmp_dir:
         try:
-            os.remove(tmp_path)
+            for tmp_path in tmp_paths:
+                os.remove(tmp_path)
             os.rmdir(tmp_dir)
         except OSError:
             pass
