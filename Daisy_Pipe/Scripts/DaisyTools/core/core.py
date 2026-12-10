@@ -25,7 +25,7 @@
 #   art by Joan G. Stark (Spunk)
 from DaisyTools.core.dcc.launcher import get_dcc
 from DaisyTools.setupAsset.maya.setup_geo import setup_geo, geo_is_complete
-import json, os
+import json, os, re
 
 #path to the export usd parameters which are stocked in a json file
 _pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,6 +43,17 @@ USD_CAM_KEYFRAMES = "daisy:cameraKeyframes"
 CAMERA_PRODUCT = "Camera"
 CAMERA_RIG_PREFIX = "DaisyCam"
 MASTER_SHOT = "MASTER"
+#rig products published by the rig tasks of each asset (product named as the task):
+#the shots reference their master, which keeps one path whatever the rig version
+RIG_PRODUCTS = ("RigL", "RigH")
+#group of the layout holding the rigged assets (chars and props): <defaultPrim>/scene
+LAYOUT_SCENE_GROUP = "scene"
+#prim of the asset USD in the layout: <asset>_asset, <asset>_asset2, ...
+ASSET_PRIM_PATTERN = re.compile(r"^(.+)_asset(\d*)$")
+#asset path in the path of the asset USD: .../Assets/<Char/April>/Export/USD/...
+ASSET_PATH_PATTERN = re.compile(r"[/\\]Assets[/\\](.+?)[/\\]Export[/\\]")
+#between the group and the asset prim in the namespace of an extra asset prim of a group
+NAMESPACE_SEPARATOR = "__"
 
 
 def get_core():
@@ -265,6 +276,78 @@ def get_master_path(core, entity, product):
     if not master:
         return None
     return core.products.getPreferredFileFromVersion(master)
+
+def get_rig_file_info(core, path):
+
+    #Return (asset, rig product) of a rig file referenced in a shot: the master of a
+    #rig product, or the rig work scene referenced by the older imports.
+    #(None, None) if the file is not a rig
+
+    data = core.products.getProductDataFromFilepath(path) or {}
+    product = data.get("product")
+    if product not in RIG_PRODUCTS:
+        data = core.getScenefileData(path) or {}
+        product = data.get("task")
+    if product not in RIG_PRODUCTS:
+        return None, None
+    asset = data.get("asset") or (data.get("asset_path") or "").replace("\\", "/").split("/")[-1]
+    return asset or None, product
+
+def get_prim_asset_path(prim):
+
+    #Return the Prism asset path (e.g.: Char/April) referenced by an asset prim of the
+    #layout, read in its references (also through an internal reference), or None
+
+    for spec in prim.GetPrimStack():
+        refs = spec.referenceList
+        for ref in list(refs.explicitItems) + list(refs.prependedItems) + list(refs.appendedItems):
+            match = ASSET_PATH_PATTERN.search(ref.assetPath or "")
+            if match:
+                return match.group(1).replace("\\", "/")
+    return None
+
+def get_layout_rig_assets(stage):
+
+    #List the rigged assets of a layout stage: the asset prims under <defaultPrim>/scene.
+    #A rig is linked to its prim by its namespace. Both layouts of several copies are read:
+    #  scene/April/April_asset                  -> April
+    #  scene/Pufferfish/Pufferfish_asset2       -> Pufferfish__Pufferfish_asset2
+    #  scene/Pufferfish_0/Pufferfish_asset      -> Pufferfish_0 (instance of an inactive
+    #                                              scene/Pufferfish, which is skipped)
+    #Return a list of dicts {namespace, asset, asset_path, prim_path}, prim_path relative
+    #to the defaultPrim (e.g.: scene/Pufferfish_0/Pufferfish_asset), in the USD order
+
+    from pxr import Usd
+
+    root = stage.GetDefaultPrim() if stage else None
+    scene = root.GetChild(LAYOUT_SCENE_GROUP) if root else None
+    if not scene:
+        return []
+
+    # children of the instances (Pufferfish_0) are instance proxies
+    predicate = Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)
+    assets = []
+    # GetChildren skips the inactive prims (the source of the instances)
+    for group in scene.GetChildren():
+        for prim in group.GetFilteredChildren(predicate):
+            match = ASSET_PRIM_PATTERN.match(prim.GetName())
+            if not match:
+                continue
+            asset_path = get_prim_asset_path(prim)
+            asset = asset_path.split("/")[-1] if asset_path else None
+            # the prim must be named as the asset it references (skips __class__, set_dress...)
+            if not asset or match.group(1) != asset:
+                continue
+            namespace = group.GetName()
+            if prim.GetName() != asset + "_asset":
+                namespace += NAMESPACE_SEPARATOR + prim.GetName()
+            assets.append({
+                "namespace": namespace,
+                "asset": asset,
+                "asset_path": asset_path,
+                "prim_path": "%s/%s/%s" % (LAYOUT_SCENE_GROUP, group.GetName(), prim.GetName()),
+            })
+    return assets
 
 def get_master_shot_entity(entity):
 

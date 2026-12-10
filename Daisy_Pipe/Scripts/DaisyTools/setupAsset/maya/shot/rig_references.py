@@ -1,64 +1,37 @@
 import maya.cmds as cmds
 
-from DaisyTools.core.asset_browser_import import AssetBrowserUI
-from DaisyTools.setupAsset.maya.scene_loaders import get_latest_scene, reference_maya_scene
+from DaisyTools.core.core import get_master_path, get_rig_file_info, LAYOUT_SCENE_GROUP
+from DaisyTools.core.core import get_layout_rig_assets as get_layout_assets
+from DaisyTools.setupAsset.maya.scene_loaders import reference_maya_scene
 from DaisyTools.setupAsset.maya.shot.layout import MASTER_SHOT
 
-RIG_DEPARTMENT = "04_rig"
-# Rig task referenced in each shot department, RigH if the department is not listed
-RIG_SCENE_TASKS = {
+# Rig product referenced in each shot department, RigH if the department is not listed
+# The master of the product is referenced: same path whatever the rig version
+RIG_SHOT_PRODUCTS = {
     "02_layout": "RigL",
 }
-DEFAULT_RIG_SCENE_TASK = "RigH"
+DEFAULT_RIG_PRODUCT = "RigH"
 # Everything in the MASTER shot stays low: it is the whole sequence in one scene
-MASTER_RIG_SCENE_TASK = "RigL"
-SCENE_GROUP_NAME = "scene"
+MASTER_RIG_PRODUCT = "RigL"
 
 # ------------------------------------------------------------------------------ #
 #                                 Rig references                                 #
 # ------------------------------------------------------------------------------ #
+#   Every asset of <defaultPrim>/scene in the layout is a rigged asset: the     #
+#   master of its rig product is referenced at the root of the Maya scene.     #
+#   Its namespace comes from its prim (April, Pufferfish_0,                     #
+#   Pufferfish__Pufferfish_asset2): it is the link between the rig and the      #
+#   layout, the anim export finds the prim back from it                         #
+# ------------------------------------------------------------------------------ #
 
-def get_scene_group(shot_group):
+def get_layout_rig_assets(layout):
     #---------------------------------------------------------------------------#
-    # Get (or create) the group receiving the rigs: shot_group|scene            #
-    #                                                                           #
-    # shot_group = top group of the shot (name or long name), created if absent #
-    #                                                                           #
-    # return the scene group long name                                          #
-    #---------------------------------------------------------------------------#
-
-    if not cmds.objExists(shot_group):
-        shot_group = cmds.group(empty=True, world=True, name=shot_group.lstrip("|"))
-    shot_group = cmds.ls(shot_group, long=True)[0]
-
-    scene_group = shot_group + "|" + SCENE_GROUP_NAME
-    if not cmds.objExists(scene_group):
-        scene_group = cmds.group(empty=True, parent=shot_group, name=SCENE_GROUP_NAME)
-    return cmds.ls(scene_group, long=True)[0]
-
-
-def group_rig_nodes(nodes, group):
-    #-----------------------------------------------------------------#
-    # Put the top level transforms of a referenced rig under a group  #
-    #                                                                 #
-    # nodes = list of the referenced nodes                            #
-    # group = group to parent the rig under                           #
-    #-----------------------------------------------------------------#
-
-    roots = cmds.ls(nodes, assemblies=True, long=True) or []
-    if roots:
-        cmds.parent(roots, group)
-
-
-def get_usd_asset_names(layout, shot_group):
-    #---------------------------------------------------------------------------#
-    # List the assets of the USD layout: the children of <defaultPrim>/scene    #
-    # (e.g.: pufferfish, pufferfish02)                                          #
+    # List the rigged assets of the USD layout loaded in the scene              #
+    # (see core.get_layout_rig_assets)                                          #
     #                                                                           #
     # layout = mayaUsdProxyShape of the layout (or None)                        #
-    # shot_group = unused if the stage has a defaultPrim                        #
     #                                                                           #
-    # return the list of the prim names, empty if there are none                #
+    # return a list of dicts {namespace, asset, asset_path, prim_path}          #
     #---------------------------------------------------------------------------#
 
     if not layout:
@@ -67,54 +40,13 @@ def get_usd_asset_names(layout, shot_group):
     import mayaUsd.ufe
 
     stage = mayaUsd.ufe.getStage(cmds.ls(layout, long=True)[0])
-    root = stage.GetDefaultPrim() if stage else None
-    if not root:
-        return []
-    scene = root.GetChild(SCENE_GROUP_NAME)
-    if not scene:
-        return []
-    return [prim.GetName() for prim in scene.GetAllChildren()]
+    assets = get_layout_assets(stage)
+    if not assets:
+        cmds.warning("No rigged asset under <defaultPrim>/%s in the layout: no rig to reference" % LAYOUT_SCENE_GROUP)
+    return assets
 
 
-def get_used_rig_names(scene_group):
-    #---------------------------------------------------------------------#
-    # Get the names already taken by the rigs of the scene group          #
-    # (the namespace of the rig, or its node name without namespace)      #
-    #                                                                     #
-    # scene_group = scene group long name                                 #
-    #                                                                     #
-    # return a set of names                                               #
-    #---------------------------------------------------------------------#
-
-    used = set()
-    for child in cmds.listRelatives(scene_group, children=True, fullPath=True) or []:
-        short = child.split("|")[-1]
-        used.add(short.split(":")[0])
-    return used
-
-
-def pick_usd_name(asset, usd_names, used):
-    #--------------------------------------------------------------------------#
-    # Pick the USD name the next reference of an asset must take               #
-    # pufferfish matches pufferfish, pufferfish02, ... : the first one that    #
-    # is not used yet                                                          #
-    #                                                                          #
-    # asset = asset name (e.g.: pufferfish)                                    #
-    # usd_names = names of the assets of the USD layout                        #
-    # used = names already taken in the Maya scene group                       #
-    #                                                                          #
-    # return the name, or None if every USD instance is already referenced     #
-    #--------------------------------------------------------------------------#
-
-    for name in usd_names:
-        if not is_name_free(name, used):
-            continue
-        if name == asset or (name.startswith(asset) and name[len(asset):].isdigit()):
-            return name
-    return None
-
-
-def is_name_free(name, used):
+def is_name_free(name):
     #--------------------------------------------------------------------------#
     # Check that a namespace can be given to a new reference as it is         #
     # An empty namespace (left by a removed rig) is deleted to free the name  #
@@ -122,13 +54,10 @@ def is_name_free(name, used):
     # (April -> April1) without telling                                       #
     #                                                                          #
     # name = namespace to check                                                #
-    # used = names already taken in the Maya scene group                       #
     #                                                                          #
     # return True if the reference will get exactly this namespace            #
     #--------------------------------------------------------------------------#
 
-    if name in used:
-        return False
     if cmds.namespace(exists=":" + name):
         if cmds.namespaceInfo(":" + name, listNamespace=True):
             return False
@@ -137,99 +66,88 @@ def is_name_free(name, used):
     return not cmds.ls(name)
 
 
-def unique_namespace(asset, used):
-    #--------------------------------------------------------------------------#
-    # Pick a free namespace for an asset that has no USD name left             #
-    # asset, then asset02, asset03, ... (same format as the USD names)         #
-    #                                                                          #
-    # asset = asset name (e.g.: pufferfish)                                    #
-    # used = names already taken in the Maya scene group                       #
-    #                                                                          #
-    # return the namespace                                                     #
-    #--------------------------------------------------------------------------#
+def get_scene_rigs(core):
+    #-------------------------------------------------------------------------#
+    # List the rigs already referenced in the scene (top references only)     #
+    #                                                                         #
+    # core = Prism core                                                       #
+    #                                                                         #
+    # return a tuple (set of the namespaces of the rigs,                      #
+    #                 set of the assets of the rigs without namespace)        #
+    #-------------------------------------------------------------------------#
 
-    name, index = asset, 1
-    while not is_name_free(name, used):
-        index += 1
-        name = "%s%02d" % (asset, index)
-    return name
+    namespaces, legacy = set(), set()
+    for path in cmds.file(query=True, reference=True) or []:
+        try:
+            namespace = cmds.referenceQuery(path, namespace=True).lstrip(":")
+        except RuntimeError:
+            continue
+        if namespace:
+            namespaces.add(namespace)
+            continue
+        # Rig referenced without namespace by an older import
+        asset, _ = get_rig_file_info(core, cmds.referenceQuery(path, filename=True, withoutCopyNumber=True))
+        if asset:
+            legacy.add(asset)
+    return namespaces, legacy
 
 
-def reference_rig_scenes(core, info, shot_group, layout=None, ask=False):
+def reference_rig_scenes(core, info, layout=None):
     #------------------------------------------------------------------------#
-    # Open the Asset Browser and reference the latest rig scene of every     #
-    # selected asset, then put it under shot_group|scene                     #
-    # The rig task depends on the department (RigL in layout, RigH else),    #
+    # Reference the master of the rig product of every rigged asset of the   #
+    # layout, at the root of the scene, with the name of its prim as         #
+    # namespace. The master keeps one path: a new rig version updates the    #
+    # shots at their next opening, with their anim and namespaces            #
+    # The rigs already in the scene are kept: a new click of the import      #
+    # button only adds the assets added to the layout since                  #
+    # The rig product depends on the department (RigL in layout, RigH else), #
     # and is always RigL in the MASTER shot                                  #
-    # The rig takes the name of its asset in the USD layout as namespace     #
-    # (pufferfish, then pufferfish02 when it is referenced a second time),   #
-    # or a free asset name when the USD has none left (never no namespace)   #
     #                                                                        #
     # core = Prism core                                                      #
     # info = dict returned by get_entity_info()                              #
-    # shot_group = top group of the shot (e.g.: sq0010_sh0010)               #
-    # layout = mayaUsdProxyShape of the layout, gives the names (or None)    #
-    # ask = True on a new click of the import button: ask before opening     #
-    #       the Asset Browser instead of opening it directly                 #
+    # layout = mayaUsdProxyShape of the layout (or None)                     #
     #                                                                        #
     # return the list of referenced scene paths                              #
     #------------------------------------------------------------------------#
 
-    if ask:
-        answer = core.popupQuestion(
-            "The USD has been reloaded.\nDo you want to add a rig?",
-            title="Daisy import",
-            buttons=["Yes", "No"],
-            default="No",
-            escapeButton="No",
-        )
-        if answer != "Yes":
-            return []
-
-    asset_browser = AssetBrowserUI(core=core, plugin=None)
-    items = asset_browser.onAssetBrowserTriggered(info["entity"], info["task"], multiSelect=True)
-
     if info["entity"].get("shot") == MASTER_SHOT:
-        rig_task = MASTER_RIG_SCENE_TASK
+        rig_product = MASTER_RIG_PRODUCT
     else:
-        rig_task = RIG_SCENE_TASKS.get(info["department"], DEFAULT_RIG_SCENE_TASK)
-    referenced, missing = [], []
-    scene_group = get_scene_group(shot_group) if items else None
-    usd_names = get_usd_asset_names(layout, shot_group) if items else []
-    used = get_used_rig_names(scene_group) if items else set()
-    for item in items:
-        if item.get("type") != "asset":
+        rig_product = RIG_SHOT_PRODUCTS.get(info["department"], DEFAULT_RIG_PRODUCT)
+
+    namespaces, legacy = get_scene_rigs(core)
+    referenced, missing, blocked = [], [], []
+    for item in get_layout_rig_assets(layout):
+        instance, asset = item["namespace"], item["asset"]
+        if instance in namespaces:
+            continue
+        if asset in legacy:
+            # Already there without namespace: a second rig would collide with it
+            cmds.warning("%s is referenced without namespace: not referenced again as %s" % (asset, instance))
+            blocked.append(instance)
+            continue
+        if not is_name_free(instance):
+            cmds.warning("The name %s is already used in the scene: rig not referenced" % instance)
+            blocked.append(instance)
             continue
 
-        entity = {"type": "asset", "asset_path": item["asset_path"], "asset": item["name"]}
-        scene = get_latest_scene(core, entity, RIG_DEPARTMENT, rig_task)
+        entity = {"type": "asset", "asset_path": item["asset_path"], "asset": asset}
+        scene = get_master_path(core, entity, rig_product)
         if not scene:
-            cmds.warning("No %s/%s scene for %s" % (RIG_DEPARTMENT, rig_task, item["name"]))
-            missing.append(item["name"])
+            cmds.warning("No %s master published for %s" % (rig_product, asset))
+            missing.append(asset)
             continue
 
-        # Same name as the asset in the USD, a free asset name if the USD has none left:
-        # a rig without namespace gets renamed on name conflicts and its parent edits fail
-        namespace = pick_usd_name(item["name"], usd_names, used)
-        if not namespace:
-            namespace = unique_namespace(item["name"], used)
-            cmds.warning("%s has no free name in the USD layout, namespace: %s" % (item["name"], namespace))
-        nodes = reference_maya_scene(scene, namespace=namespace)
-        if nodes is not None:
-            # Namespace Maya really gave, read on the top node (April:April -> April)
-            roots = cmds.ls(nodes, assemblies=True) or []
-            actual = roots[0].rpartition(":")[0] if roots else namespace
-            if actual != namespace:
-                cmds.warning("%s referenced as %s instead of %s" % (item["name"], actual, namespace))
-            used.add(actual)
-            group_rig_nodes(nodes, scene_group)
+        if reference_maya_scene(scene, namespace=instance) is not None:
+            namespaces.add(instance)
             referenced.append(scene)
 
+    messages = []
     if missing:
-        core.popup(
-            "No %s/%s scene found for:\n%s" % (RIG_DEPARTMENT, rig_task, "\n".join(missing)),
-            title="Daisy import",
-            severity="warning",
-        )
+        messages.append("No %s master published for:\n%s" % (rig_product, "\n".join(sorted(set(missing)))))
+    if blocked:
+        messages.append("Not referenced, the name is already used in the scene:\n%s" % "\n".join(blocked))
+    if messages:
+        core.popup("\n\n".join(messages), title="Daisy import", severity="warning")
 
     return referenced
