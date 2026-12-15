@@ -57,7 +57,7 @@ def start_plugin():
     try:
         import PrismCore
     except Exception as e:
-        logger.warning("Impossible d'importer PrismCore: %s" % e)
+        logger.warning("Could not import PrismCore: %s" % e)
         raise
 
     pcore = PrismCore.PrismCore(app="SubstancePainter")
@@ -120,7 +120,7 @@ def check_pending_scene(event):
         with open(pendingFile, "r") as f:
             data = json.load(f)
     except Exception as e:
-        logger.warning("Impossible de lire le fichier pending: %s" % e)
+        logger.warning("Could not read the pending file: %s" % e)
         return
 
     filepath = data.get("filepath")
@@ -147,7 +147,7 @@ def check_pending_scene(event):
 
             os.remove(pendingFile)
         except Exception as e:
-            logger.warning("Impossible de sauvegarder la scene en attente: %s" % e)
+            logger.warning("Could not save the pending scene: %s" % e)
 
     sp_event.DISPATCHER.connect(sp_event.ProjectEditionEntered, onProjectReady)
 

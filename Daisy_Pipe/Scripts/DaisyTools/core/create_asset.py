@@ -549,11 +549,19 @@ def nodes_var_geo(tasks: list[str], asset_name: str, node_input: Any, detections
             config_geo_prox.parm("purpose").set("proxy")
             config_geo_prox.parm("setkind").set(1)
 
-            ref_geo_render = lopnet.createNode("reference")
-            ref_geo_render.setName(f"ref_geo_render{variant[-variant_digit_number:]}")
-            ref_geo_render.setInput(0, node_input)
-            ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
-            ref_geo_render.parm("filepath1").set(render_var_path)
+            if modH_list[int(variant[-variant_digit_number:])-1] is not None:
+                ref_geo_render = lopnet.createNode("reference")
+                ref_geo_render.setName(f"ref_geo_render{variant[-variant_digit_number:]}")
+                ref_geo_render.setInput(0, node_input)
+                ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
+                ref_geo_render.parm("filepath1").set(render_var_path)
+            else:
+                # if there is no modH aviable, we copy the ModL
+                ref_geo_render = lopnet.createNode("reference")
+                ref_geo_render.setName(f"ref_geo_render{variant[-variant_digit_number:]}")
+                ref_geo_render.setInput(0, node_input)
+                ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
+                ref_geo_render.parm("filepath1").set(proxy_var_path)
 
             config_geo_render = lopnet.createNode("configureprimitive")
             config_geo_render.setName(f"config_geo_render{variant[-variant_digit_number:]}")
@@ -625,7 +633,7 @@ def nodes_var_geo(tasks: list[str], asset_name: str, node_input: Any, detections
             polyreduce1.setName("polyreduce1")
             polyreduce1.setInput(0, usd_import1)
             polyreduce1.parm("target").set(2) #output polygone coun
-            polyreduce1.parm("finalcount").set(3000)
+            polyreduce1.parm("finalcount").set(autoproxy_polygone_number)
 
             import_sop1 = ref_geo_prox.createNode("sopimport")
             import_sop1.setName("import_sop1")
@@ -650,11 +658,19 @@ def nodes_var_geo(tasks: list[str], asset_name: str, node_input: Any, detections
         config_geo_prox.parm("purpose").set("proxy")
         config_geo_prox.parm("setkind").set(1)
 
-        ref_geo_render = lopnet.createNode("reference")
-        ref_geo_render.setName("ref_geo_render1")
-        ref_geo_render.setInput(0, node_input)
-        ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
-        ref_geo_render.parm("filepath1").set(render_path)
+        if detect_geo["ModH"]:
+            ref_geo_render = lopnet.createNode("reference")
+            ref_geo_render.setName("ref_geo_render1")
+            ref_geo_render.setInput(0, node_input)
+            ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
+            ref_geo_render.parm("filepath1").set(render_path)
+        else:
+            # if there is no modH aviable, we copy the ModL
+            ref_geo_render = lopnet.createNode("reference")
+            ref_geo_render.setName("ref_geo_render1")
+            ref_geo_render.setInput(0, node_input)
+            ref_geo_render.parm("primpath1").set(f"{root_name}/geo/render")
+            ref_geo_render.parm("filepath1").set(proxy_path)
 
         config_geo_render = lopnet.createNode("configureprimitive")
         config_geo_render.setName("config_geo_render1")
@@ -698,7 +714,7 @@ def nodes_var_grm(tasks: list[str], asset_name: str, node_input: Any, detections
 
 
     root_name = f"/{asset_name}_asset"
-    proxy_path = f"{env_var_path}/Export/Groom/master/{asset_name}_Groom_proxy_master.{usd_file_format}"
+    proxy_path = f"{env_var_path}/Export/Groom/master/{asset_name}_Groom_master_proxy.{usd_file_format}"
     render_path = f"{env_var_path}/Export/Groom/master/{asset_name}_Groom_master.{usd_file_format}"
 
     detect_grm = detections["grm"]
@@ -1029,8 +1045,8 @@ def nodes_geo(tasks: list[str], asset_name: str, detetcions: dict[str,dict[str,A
     create_geo1.setName("create_geo1")
     create_geo1.setInput(0, create_component1)
     create_geo1.parm("primpath").set(f"{root_name}/geo/proxy\n{root_name}/geo/render")
-    create_geo1.parm("parentprimtype").set("UsdGeomScope") #scope
-    create_geo1.parm("primtype").set("UsdGeomScope") #scope
+    # create_geo1.parm("parentprimtype").set("UsdGeomScope") #scope
+    # create_geo1.parm("primtype").set("UsdGeomScope") #scope
 
     set_geo_purpose1 = lopnet.createNode("configureprimitive")
     set_geo_purpose1.setName("set_geo_purpose1")
@@ -1079,8 +1095,8 @@ def nodes_groom(tasks: list[str], asset_name: str, input_nodes: dict[str,Any], d
     create_grm1.setName("create_grm1")
     create_grm1.setInput(0, layer_grm_break1)
     create_grm1.parm("primpath").set(f"{root_name}/grm/proxy\n" + f"{root_name}/grm/render")
-    create_grm1.parm("parentprimtype").set("UsdGeomScope") #scope
-    create_grm1.parm("primtype").set("UsdGeomScope") #scope
+    # create_grm1.parm("parentprimtype").set("UsdGeomScope") #scope
+    # create_grm1.parm("primtype").set("UsdGeomScope") #scope
 
     set_grm_purpose1 = lopnet.createNode("configureprimitive")
     set_grm_purpose1.setName("set_grm_purpose1")
@@ -1210,11 +1226,18 @@ def nodes_payload(asset_name: str, input_nodes: dict[str,Any], detections: dict[
     config_prims_type1.setInput(0, ref_geo_grm_mtl1)
     config_prims_type1.parm("primpattern").set(f"{root_name}/geo {root_name}/geo/* {root_name}/grm {root_name}/grm/* {root_name}/mtl")
     config_prims_type1.parm("settype").set(1)
-    config_prims_type1.parm("type").set("UsdGeomScope") #scope
+    config_prims_type1.parm("type").set("UsdGeomXform") #xform
+
+    config_prims_kind1 = lopnet.createNode("configureprimitive")
+    config_prims_kind1.setName("config_prims_kind1")
+    config_prims_kind1.setInput(0, config_prims_type1)
+    config_prims_kind1.parm("primpattern").set(f"{root_name}/geo {root_name}/grm {root_name}/mtl")
+    config_prims_kind1.parm("setkind").set(1)
+    config_prims_kind1.parm("kind").set("subcomponent")
 
     config_prims_specifier1 = lopnet.createNode("configureprimitive")
     config_prims_specifier1.setName("config_prims_specifier1")
-    config_prims_specifier1.setInput(0, config_prims_type1)
+    config_prims_specifier1.setInput(0, config_prims_kind1)
     config_prims_specifier1.parm("primpattern").set(f"{root_name}/geo {root_name}/geo/* {root_name}/grm {root_name}/grm/* {root_name}/mtl {root_name}/mtl/*")
     config_prims_specifier1.parm("setspecifier").set(1)
     config_prims_specifier1.parm("specifier").set("def") #define
@@ -1407,7 +1430,7 @@ def nodes_create_asset(tasks: list[str], asset_name: str):
     # export the master USD file
     print("\n\n\nVeuillez patienter ...")
     nodes_list["usd_rop1"].parm("execute").pressButton()
-    print("Fin du processus")
+    print("Process finished")
 
     os.makedirs(f"{path}/Scenefiles/USD/usd", exist_ok=True)
     hou.hipFile.save(f"{path}/Scenefiles/USD/usd/{asset_name}_create_USD_master.hip")

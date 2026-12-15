@@ -109,7 +109,7 @@ def export_geo(params=None):
         return
 
     if not info["task"]:
-        core.popup("Aucune task assignée à cette scène : impossible d'exporter l'asset/shot.", title="Export FBX/OBJ", severity="error")
+        core.popup("No task assigned to this scene: cannot export the asset/shot.", title="Export FBX/OBJ", severity="error")
         return
 
     # pyrefly: ignore [missing-import]
@@ -174,7 +174,7 @@ def export_geo(params=None):
             if scene:
                 scene_preview = os.path.splitext(scene)[0] + "preview.jpg"
                 if not preview.save(scene_preview, "JPG"):
-                    print(f"export_usd: échec d'écriture {scene_preview}")
+                    print(f"export_usd: failed to write {scene_preview}")
 
     if update_master:
         os.makedirs(os.path.dirname(master_path), exist_ok=True)

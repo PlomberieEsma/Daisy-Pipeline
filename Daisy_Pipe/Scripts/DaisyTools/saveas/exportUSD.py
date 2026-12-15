@@ -48,7 +48,7 @@ def export_usd(params=None):
         return
 
     if not info["task"]:
-        core.popup("Aucune task assignée à cette scène : impossible d'exporter l'asset/shot en USD.", title="Export USD", severity="error")
+        core.popup("No task assigned to this scene: cannot export the asset/shot to USD.", title="Export USD", severity="error")
         return
 
     entity = info["entity"]
@@ -207,7 +207,7 @@ def register_product(core, entity, product, path, master_path=None, comment="", 
             if scene:
                 scene_preview = os.path.splitext(scene)[0] + "preview.jpg"
                 if not preview.save(scene_preview, "JPG"):
-                    print(f"export_usd: échec d'écriture {scene_preview}")
+                    print(f"export_usd: failed to write {scene_preview}")
 
     if master_path:
         master_info_path = core.products.getVersionInfoPathFromProductFilepath(master_path)

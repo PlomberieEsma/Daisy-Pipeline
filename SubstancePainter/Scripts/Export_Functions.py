@@ -897,8 +897,8 @@ class ExportTexturesDialog(QDialog):
  
         if not self.isConfigExportable(config):
             self.core.popup(
-                "Ce preset ne correspond à aucun channel disponible sur les Texture Sets "
-                "sélectionnés (ex: workflow Spec/Gloss vs Metal/Rough). Choisissez un autre preset."
+                "This preset does not match any channel available on the selected "
+                "Texture Sets (e.g. Spec/Gloss vs Metal/Rough workflow). Choose another preset."
             )
             return
  
@@ -975,7 +975,7 @@ class ExportTexturesDialog(QDialog):
  
         if not found:
             self.core.popup(
-                "Les textures ont été exportées, mais pas le fichier de shader params :\n\n%s" % message
+                "The textures were exported, but not the shader params file:\n\n%s" % message
             )
  
     #########################################################################################

@@ -26,7 +26,7 @@ def import_rig_source_scene(core, entity, product):
 
     product_path = core.products.getLatestVersionpathFromProduct(product, entity=entity)
     if not product_path:
-        cmds.warning("Aucune version trouvée pour %s sur %s" % (product, entity))
+        cmds.warning("No version found for %s on %s" % (product, entity))
         return None
 
     source_scene = get_source_scene(core, product_path)

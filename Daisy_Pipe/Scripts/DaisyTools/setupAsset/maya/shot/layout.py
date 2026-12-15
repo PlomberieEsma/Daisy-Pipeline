@@ -23,11 +23,11 @@ def import_master_usd(core, entity, product):
 
     path = get_master_path(core, entity, product)
     if not path:
-        cmds.warning("Pas de master trouvé pour %s sur %s" % (product, entity))
+        cmds.warning("No master found for %s on %s" % (product, entity))
         return None
 
     if not path.lower().endswith(USD_EXTENSIONS):
-        cmds.warning("Le fichier préféré du master n'est pas un USD : %s" % path)
+        cmds.warning("The master's preferred file is not a USD: %s" % path)
         return None
 
     name = "%s_%s_%s" % (entity["sequence"], entity["shot"], product)
@@ -50,7 +50,7 @@ def get_default_prim_name(stage_shape):
     stage = mayaUsd.ufe.getStage(cmds.ls(stage_shape, long=True)[0])
     default_prim = stage.GetDefaultPrim()
     if not default_prim:
-        cmds.warning("Pas de defaultPrim dans le stage %s" % stage_shape)
+        cmds.warning("No defaultPrim in stage %s" % stage_shape)
         return None
     return default_prim.GetName()
 
@@ -76,7 +76,7 @@ def deactivate_usd_cameras(stage_shape):
         for camera in cameras:
             camera.SetActive(False)
 
-    print("%d caméra(s) USD désactivée(s) dans %s" % (len(cameras), stage_shape))
+    print("%d USD camera(s) deactivated in %s" % (len(cameras), stage_shape))
     return len(cameras)
 
 
@@ -99,7 +99,7 @@ def get_shot_ranges(sequence, shot):
         framerange = FramerangeFile()
         return framerange.get_shot_range(sequence, shot), framerange.get_master_range(sequence, shot)
     except Exception as e:
-        cmds.warning("Frame range introuvable pour %s_%s (%s)" % (sequence, shot, e))
+        cmds.warning("Frame range not found for %s_%s (%s)" % (sequence, shot, e))
         return None, None
 
 
@@ -117,14 +117,14 @@ def get_sequence_master_ranges(sequence):
     try:
         shots = FramerangeFile().get_sequence(sequence)[sequence]
     except Exception as e:
-        cmds.warning("Frame ranges introuvables pour %s (%s)" % (sequence, e))
+        cmds.warning("Frame ranges not found for %s (%s)" % (sequence, e))
         return {}
 
     ranges = {}
     for shot, shot_ranges in shots.items():
         master_range = shot_ranges.get("master_range")
         if not master_range:
-            cmds.warning("Pas de master range pour %s_%s dans le fichier de frame ranges" % (sequence, shot))
+            cmds.warning("No master range for %s_%s in the frame ranges file" % (sequence, shot))
             continue
         ranges[shot] = [int(master_range[0]), int(master_range[1])]
     return ranges
@@ -148,15 +148,15 @@ def get_shot_cut(sequence, shots):
 
     missing = [shot for shot in shots if shot not in ranges]
     if missing:
-        cmds.warning("Pas de master range dans le fichier de frame ranges pour %s : %s"
+        cmds.warning("No master range in the frame ranges file for %s: %s"
                      % (sequence, ", ".join(missing)))
         return None
 
     # Sorted by start frame, the order the shots are played in
     starts = sorted((ranges[shot][0], shot) for shot in shots)
     if len(starts) > 1 and len({start for start, _ in starts}) != len(starts):
-        cmds.warning("Pas de découpe dans le fichier de frame ranges pour %s : les shots sont sur "
-                     "le même range, pousser les frame ranges depuis le layout Houdini" % sequence)
+        cmds.warning("No shot split in the frame ranges file for %s: the shots share "
+                     "the same range, push the frame ranges from the Houdini layout" % sequence)
         return None
 
     # In the file a shot ends on the first frame of the next one: cut one frame before

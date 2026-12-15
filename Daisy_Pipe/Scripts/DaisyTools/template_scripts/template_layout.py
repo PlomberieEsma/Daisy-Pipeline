@@ -171,6 +171,8 @@ def nodes_template_layout() -> dict[str,Any]:
     node_template.destroy()
 
     node_list = {}
+    time_offset = define_time_offset()
+    print(f"{time_offset = }")
 
     #-------------------------------- create nodes ---------------------------------#
     lopnet = hou.node("/stage")
@@ -183,6 +185,7 @@ def nodes_template_layout() -> dict[str,Any]:
     ref_RLO.parm("layerbreak").set(0)
     ref_RLO.parm("mayascale").set(0)
     ref_RLO.parm("loadpayloads").set(0)
+    ref_RLO.parm("timeoffset1").set(time_offset)
 
     rename_assembly1 = lopnet.createNode("restructurescenegraph")
     rename_assembly1.setName("rename_assembly1")

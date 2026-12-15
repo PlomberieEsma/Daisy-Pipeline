@@ -813,7 +813,7 @@
                     {
                         "label": "Code",
                         "type": "code",
-                        "value": "# Available variables: core, self, context, step\ntry:\n    from DaisyTools.core.test import Test\n    test = Test(core=self.core)\n    test.run()\nexcept Exception as e:\n    self.core.popup(\"Erreur lors du lancement du test: %s\" % e)"
+                        "value": "# Available variables: core, self, context, step\ntry:\n    from DaisyTools.core.test import Test\n    test = Test(core=self.core)\n    test.run()\nexcept Exception as e:\n    self.core.popup(\"Error while launching the test: %s\" % e)"
                     }
                 ]
             }
