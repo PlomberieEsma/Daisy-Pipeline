@@ -162,12 +162,22 @@ def auto_material(parent_node: object) -> None:
         output_collect.setInput(0, pxr_surface)
 
         # create texture nodes
+        previews_tex = ""
         for tex in material_dict[shader]:
+
+            if tex.split(".")[0] == previews_tex:
+                continue
+
+            previews_tex = tex.split(".")[0]
             map_type = tex.split("_")[-3]
 
             pxr_texture = mat_builder.createNode("pxrtexture::3.0")
             pxr_texture.setName(map_type)
-            pxr_texture.parm("filename").set(material_dict[shader][tex].replace(project_path, "$PRISM_JOB"))
+            filename = material_dict[shader][tex]
+            filename = filename.replace(project_path, "$PRISM_JOB")
+            filename_to_del = filename.split(".")[-2]
+            filename = filename.replace(filename_to_del, "<UDIM>")
+            pxr_texture.parm("filename").set(filename)
 
             # connect the pxrTexture nodes with the pxrSurface node
             try:
@@ -244,7 +254,7 @@ def template_shading() -> dict[str, Any]:
     create_component1.setColor(hou.Color(color_input_box))
     node_position[1] -= 1
     create_component1.move(node_position)
-    create_component1.parm("primpath").set("/`lopinputprims('.', 0)`")
+    create_component1.parm("primpath").set("`lopinputprims('.', 0)`")
     create_component1.parm("primkind").set("component") #component
 
     create_mtl1 = lopnet.createNode("primitive")
@@ -253,7 +263,7 @@ def template_shading() -> dict[str, Any]:
     create_mtl1.setColor(hou.Color(color_input_box))
     node_position[1] -= 1
     create_mtl1.move(node_position)
-    create_mtl1.parm("primpath").set("/`chs(\"../create_component1/primpath\")`/mtl")
+    create_mtl1.parm("primpath").set("`chs(\"../create_component1/primpath\")`/mtl")
     create_mtl1.parm("parentprimtype").set("UsdGeomScope") #scope
     create_mtl1.parm("primtype").set("UsdGeomScope") #scope
 
@@ -262,7 +272,7 @@ def template_shading() -> dict[str, Any]:
     create_shader1.setInput(0, create_mtl1)
     node_position[1] -= 5
     create_shader1.move(node_position)
-    create_shader1.parm("matpathprefix").set("/`chs(\"../create_component1/primpath\")`/mtl/")
+    create_shader1.parm("matpathprefix").set("`chs(\"../create_component1/primpath\")`/mtl/")
 
     configure_mtl_primitives1 = lopnet.createNode("configureprimitive")
     configure_mtl_primitives1.setName("configure_mtl_primitives1")
@@ -270,14 +280,46 @@ def template_shading() -> dict[str, Any]:
     node_position[1] -= 2
     configure_mtl_primitives1.move(node_position)
     configure_mtl_primitives1.setColor(hou.Color(list(map(lambda x: x - 0.2 ,color_material_box))))
-    configure_mtl_primitives1.parm("primpattern").set("/`chs(\"../create_component1/primpath\")`/mtl/*")
+    configure_mtl_primitives1.parm("primpattern").set("`chs(\"../create_component1/primpath\")`/mtl/*")
     configure_mtl_primitives1.parm("settype").set(1)
     configure_mtl_primitives1.parm("type").set("UsdShadeMaterial") #material
     configure_mtl_primitives1.parm("setspecifier").set(1)
 
+    configure_shader_primitives1 = lopnet.createNode("configureprimitive")
+    configure_shader_primitives1.setName("configure_shader_primitives1")
+    configure_shader_primitives1.setInput(0, configure_mtl_primitives1)
+    node_position[1] -= 1
+    configure_shader_primitives1.move(node_position)
+    configure_shader_primitives1.setColor(hou.Color(list(map(lambda x: x - 0.2 ,color_material_box))))
+    configure_shader_primitives1.parm("primpattern").set("`chs(\"../create_component1/primpath\")`/mtl/*/*")
+    configure_shader_primitives1.parm("settype").set(1)
+    configure_shader_primitives1.parm("type").set("UsdShadeShader") #shader
+    configure_shader_primitives1.parm("setspecifier").set(1)
+
+    set_catmull_clark1 = lopnet.createNode("mesh")
+    set_catmull_clark1.setName("set_catmull_clark1")
+    set_catmull_clark1.setInput(0, configure_shader_primitives1)
+    node_position[1] -= 1
+    set_catmull_clark1.move(node_position)
+    set_catmull_clark1.setColor(hou.Color(list(map(lambda x: x - 0.2 ,color_material_box))))
+    set_catmull_clark1.parm("primpattern").set("`chs(\"../create_component1/primpath\")`")
+    set_catmull_clark1.parm("createprims").set(0)# Edit
+
+    smooth_normal_and_disp1 = lopnet.createNode("rendergeometrysettings")
+    smooth_normal_and_disp1.setName("smooth_normal_and_disp1")
+    smooth_normal_and_disp1.setInput(0, set_catmull_clark1)
+    node_position[1] -= 1
+    smooth_normal_and_disp1.move(node_position)
+    smooth_normal_and_disp1.setColor(hou.Color(list(map(lambda x: x - 0.2 ,color_material_box))))
+    smooth_normal_and_disp1.parm("primpattern").set("`chs(\"../create_component1/primpath\")`")
+    smooth_normal_and_disp1.parm("xn__primvarsripolygonsmoothnormals_control_02bch").set("set")
+    smooth_normal_and_disp1.parm("xn__primvarsripolygonsmoothnormals_zpbch").set(1)
+    smooth_normal_and_disp1.parm("xn__primvarsripolygonsmoothdisplacement_control_5bcch").set("set")
+    smooth_normal_and_disp1.parm("xn__primvarsripolygonsmoothdisplacement_4xbch").set(1)
+
     assign_shader1 = lopnet.createNode("assignmaterial")
     assign_shader1.setName("assign_shader1")
-    assign_shader1.setInput(0, configure_mtl_primitives1)
+    assign_shader1.setInput(0, smooth_normal_and_disp1)
     node_position[1] -= 2
     assign_shader1.move(node_position)
 
@@ -290,7 +332,10 @@ def template_shading() -> dict[str, Any]:
     daisy_export1.parm("defaultprim").set("`chs(\"../create_component1/primpath\")`")
     daisy_export1.parm("metersperunit").set(meters_per_unit)
 
-    auto_material(create_shader1)
+    try:
+        auto_material(create_shader1)
+    except:
+        print("Unable to create the shader automatically, please check the textures in the Textures folder")
 
     node_list = {"ref_geo1" : ref_geo1,
               "set_variant1" : set_variant1,
@@ -298,6 +343,9 @@ def template_shading() -> dict[str, Any]:
               "create_mtl1" : create_mtl1,
               "create_shader1" : create_shader1,
               "configure_mtl_primitives1" : configure_mtl_primitives1,
+              "configure_shader_primitives1" : configure_shader_primitives1,
+              "set_catmull_clark1" : set_catmull_clark1,
+              "smooth_normal_and_disp1" : smooth_normal_and_disp1,
               "assign_shader1" : assign_shader1,
               "daisy_export1" : daisy_export1}
     
@@ -313,7 +361,7 @@ def template_shading() -> dict[str, Any]:
     input_box.setBounds(hou.BoundingRect(input_box.position()[0]-1, input_box.position()[1], input_box.position()[0]+input_box.size()[0]+3, input_box.position()[1]+input_box.size()[1]))
 
     # set mtl network box
-    nodes_in_material_box = ["create_shader1", "configure_mtl_primitives1", "assign_shader1"]
+    nodes_in_material_box = ["create_shader1", "configure_mtl_primitives1", "configure_shader_primitives1", "set_catmull_clark1", "smooth_normal_and_disp1", "assign_shader1"]
     material_box = lopnet.createNetworkBox()
     for node in nodes_in_material_box:
         material_box.addItem(node_list[node])
